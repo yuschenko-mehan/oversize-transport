@@ -50,6 +50,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ot-routing"
+version = "0.1.0"
+dependencies = [
+ "ot-core",
+ "ot-hazards",
+ "ot-maps",
+ "ot-rules",
+ "serde",
+]
+
+[[package]]
 name = "ot-rules"
 version = "0.1.0"
 dependencies = [

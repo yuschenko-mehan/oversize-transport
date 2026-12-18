@@ -1,0 +1,13 @@
+[package]
+name = "ot-routing"
+description = "Планування маршруту з урахуванням габаритів, мас, споруд, ухилів і небезпечних зон"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ot-core.workspace = true
+ot-maps.workspace = true
+ot-hazards.workspace = true
+ot-rules.workspace = true
+serde.workspace = true
