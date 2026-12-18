@@ -1,0 +1,14 @@
+[package]
+name = "ot-ai"
+description = "ШІ-помічники: Зір (зір/камера), Писар (друга думка від ШІ-чатів), критик карти, переклад"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ot-core.workspace = true
+ot-perception.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ureq.workspace = true
+base64.workspace = true
