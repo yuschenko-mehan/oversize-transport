@@ -34,16 +34,31 @@ impl Lang {
 }
 
 const MESSAGES: &[(&str, &str, &str, &str)] = &[
-    ("draft", "ЧЕРНЕТКА — перевірте перед поданням", "DRAFT — verify before submitting", "PROJEKT — sprawdź przed złożeniem"),
+    (
+        "draft",
+        "ЧЕРНЕТКА — перевірте перед поданням",
+        "DRAFT — verify before submitting",
+        "PROJEKT — sprawdź przed złożeniem",
+    ),
     ("route", "Маршрут", "Route", "Trasa"),
     ("length", "Довжина", "Length", "Długość"),
     ("width", "Ширина", "Width", "Szerokość"),
     ("height", "Висота", "Height", "Wysokość"),
     ("mass", "Фактична маса", "Gross mass", "Masa całkowita"),
     ("axle", "Навантаження на вісь", "Axle load", "Nacisk osi"),
-    ("permits", "Дозволи й погодження", "Permits and approvals", "Zezwolenia i uzgodnienia"),
+    (
+        "permits",
+        "Дозволи й погодження",
+        "Permits and approvals",
+        "Zezwolenia i uzgodnienia",
+    ),
     ("warnings", "Попередження", "Warnings", "Ostrzeżenia"),
-    ("no_route", "Маршрут не знайдено", "No route found", "Nie znaleziono trasy"),
+    (
+        "no_route",
+        "Маршрут не знайдено",
+        "No route found",
+        "Nie znaleziono trasy",
+    ),
 ];
 
 #[cfg(test)]

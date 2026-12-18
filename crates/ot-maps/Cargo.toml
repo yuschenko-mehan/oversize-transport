@@ -3,7 +3,6 @@ name = "ot-maps"
 description = "Офлайн-карти: GeoJSON (зокрема з OpenStreetMap), дорожній граф з обмеженнями, рельєф (DEM)"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
 
 [dependencies]
 ot-core.workspace = true

@@ -1,0 +1,32 @@
+{
+  "id": "ДЕМО-003",
+  "jurisdiction": "UA",
+  "cargo": {
+    "kind": "pontoon",
+    "description": "Секція понтона (демо)",
+    "length_m": 12.0,
+    "width_m": 5.2,
+    "height_m": 2.4,
+    "mass_t": 18.0
+  },
+  "convoy": {
+    "tractor": "Сідельний тягач 4×2 (демо)",
+    "trailer": "Платформа 3 осі (демо)",
+    "length_m": 18.0,
+    "width_m": 5.2,
+    "height_m": 3.9,
+    "gross_mass_t": 36.0,
+    "axles": [
+      {"spacing_m": 0.0, "load_t": 6.5, "wheels": 2},
+      {"spacing_m": 3.8, "load_t": 10.5, "wheels": 4, "driving": true},
+      {"spacing_m": 6.5, "load_t": 6.4, "wheels": 4},
+      {"spacing_m": 1.31, "load_t": 6.3, "wheels": 4},
+      {"spacing_m": 1.31, "load_t": 6.3, "wheels": 4}
+    ],
+    "rear_overhang_m": 1.2,
+    "max_speed_kmh": 40
+  },
+  "carrier": {"name": "ТОВ «Демо-Перевізник»"},
+  "date_from": "2027-02-01",
+  "date_to": "2027-02-01"
+}

@@ -73,7 +73,10 @@ pub fn simulate_drive(seed: u64, with_lidar: bool) -> SimResult {
         let l = 12.0 + r.g(2.0) + (k % 3) as f64;
         let rr = -14.0 + r.g(2.0);
         map.push((q.x + nx * l, q.y + ny * l));
-        map.push((q.x + nx * rr + 4.0 * q.theta.cos(), q.y + ny * rr + 4.0 * q.theta.sin()));
+        map.push((
+            q.x + nx * rr + 4.0 * q.theta.cos(),
+            q.y + ny * rr + 4.0 * q.theta.sin(),
+        ));
     }
     let icp = with_lidar.then(|| Icp2d::new(map.clone()));
     let mut truth = Pose2::new(0.0, 0.0, 0.0);
@@ -97,13 +100,31 @@ pub fn simulate_drive(seed: u64, with_lidar: bool) -> SimResult {
             let spoof = (40.0..80.0).contains(&t);
             let jam = (90.0..110.0).contains(&t);
             let fix = if jam {
-                GnssFix { t, x: truth.x + r.g(30.0), y: truth.y + r.g(30.0), hdop: 15.0, satellites: 3 }
+                GnssFix {
+                    t,
+                    x: truth.x + r.g(30.0),
+                    y: truth.y + r.g(30.0),
+                    hdop: 15.0,
+                    satellites: 3,
+                }
             } else if spoof {
                 // підміна: плавно наростаючий зсув, щоб обдурити простий фільтр
                 let off = ((t - 40.0) * 15.0).min(300.0);
-                GnssFix { t, x: truth.x + off, y: truth.y + off * 0.5, hdop: 0.9, satellites: 12 }
+                GnssFix {
+                    t,
+                    x: truth.x + off,
+                    y: truth.y + off * 0.5,
+                    hdop: 0.9,
+                    satellites: 12,
+                }
             } else {
-                GnssFix { t, x: truth.x + r.g(2.0), y: truth.y + r.g(2.0), hdop: 0.9, satellites: 12 }
+                GnssFix {
+                    t,
+                    x: truth.x + r.g(2.0),
+                    y: truth.y + r.g(2.0),
+                    hdop: 0.9,
+                    satellites: 12,
+                }
             };
             match loc.gnss(&fix) {
                 GnssTrust::Trusted => {
@@ -153,11 +174,18 @@ mod tests {
         assert!(res.gnss_rejected_or_spoofed >= 20, "{res:?}");
         assert!(res.gnss_jammed >= 15, "{res:?}");
         assert!(res.max_error_fused_m < 10.0, "{res:?}");
-        assert!(res.final_error_fused_m < res.final_error_odometry_only_m, "{res:?}");
+        assert!(
+            res.final_error_fused_m < res.final_error_odometry_only_m,
+            "{res:?}"
+        );
         assert_eq!(res.spoofed_fixes_accepted, 0, "{res:?}");
         // після кінця підміни й глушіння чесний GNSS знову приймається
         assert!(res.gnss_trusted > 45, "{res:?}");
-        assert!(res.events.iter().any(|e| e.contains("підміна")), "{:?}", res.events);
+        assert!(
+            res.events.iter().any(|e| e.contains("підміна")),
+            "{:?}",
+            res.events
+        );
     }
 
     #[test]

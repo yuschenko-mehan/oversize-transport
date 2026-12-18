@@ -48,7 +48,8 @@ mod tests {
     use super::*;
     #[test]
     fn json_in_text() {
-        let v = extract_json("Ось відповідь:\n```json\n{\"a\": {\"b\": \"}\"}, \"c\": 1}\n```").unwrap();
+        let v = extract_json("Ось відповідь:\n```json\n{\"a\": {\"b\": \"}\"}, \"c\": 1}\n```")
+            .unwrap();
         assert_eq!(v["c"], 1);
         assert!(extract_json("без json").is_none());
     }

@@ -1,0 +1,33 @@
+{
+  "id": "ДЕМО-002",
+  "jurisdiction": "UA",
+  "cargo": {
+    "kind": "truck_crane",
+    "description": "Автокран 5-вісний вантажопідйомністю 100 т (демо), своїм ходом",
+    "length_m": 15.8,
+    "width_m": 3.0,
+    "height_m": 4.0,
+    "mass_t": 60.0,
+    "self_propelled": true
+  },
+  "convoy": {
+    "tractor": "Автокран (демо)",
+    "tractor_plate": "AA0001AA",
+    "length_m": 15.8,
+    "width_m": 3.0,
+    "height_m": 4.0,
+    "gross_mass_t": 60.0,
+    "axles": [
+      {"spacing_m": 0.0, "load_t": 12.0, "wheels": 2, "driving": true},
+      {"spacing_m": 1.65, "load_t": 12.0, "wheels": 2, "driving": true},
+      {"spacing_m": 2.5, "load_t": 12.0, "wheels": 2, "driving": true},
+      {"spacing_m": 1.65, "load_t": 12.0, "wheels": 2, "driving": true},
+      {"spacing_m": 1.65, "load_t": 12.0, "wheels": 2, "driving": true}
+    ],
+    "min_turn_radius_m": 12.0,
+    "max_speed_kmh": 60
+  },
+  "carrier": {"name": "ТОВ «Демо-Перевізник»", "address": "м. Київ"},
+  "date_from": "2027-01-15",
+  "date_to": "2027-01-15"
+}

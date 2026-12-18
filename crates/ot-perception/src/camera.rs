@@ -14,7 +14,11 @@ pub struct RgbImage {
 
 impl RgbImage {
     pub fn new(width: usize, height: usize) -> Self {
-        Self { width, height, data: vec![0; width * height * 3] }
+        Self {
+            width,
+            height,
+            data: vec![0; width * height * 3],
+        }
     }
     pub fn px(&self, x: usize, y: usize) -> (u8, u8, u8) {
         let i = (y * self.width + x) * 3;
@@ -55,8 +59,12 @@ impl RgbImage {
         if fields.len() < 4 || fields[0] != "P6" {
             return Err(Error::invalid("очікую двійковий PPM (P6)"));
         }
-        let w: usize = fields[1].parse().map_err(|_| Error::invalid("ширина PPM"))?;
-        let h: usize = fields[2].parse().map_err(|_| Error::invalid("висота PPM"))?;
+        let w: usize = fields[1]
+            .parse()
+            .map_err(|_| Error::invalid("ширина PPM"))?;
+        let h: usize = fields[2]
+            .parse()
+            .map_err(|_| Error::invalid("висота PPM"))?;
         if fields[3] != "255" {
             return Err(Error::invalid("підтримується лише 8-бітний PPM"));
         }
@@ -65,7 +73,11 @@ impl RgbImage {
         if bytes.len() < start + need {
             return Err(Error::invalid("PPM обрізаний"));
         }
-        Ok(Self { width: w, height: h, data: bytes[start..start + need].to_vec() })
+        Ok(Self {
+            width: w,
+            height: h,
+            data: bytes[start..start + need].to_vec(),
+        })
     }
 
     pub fn to_ppm(&self) -> Vec<u8> {
@@ -104,7 +116,8 @@ impl FrameAnalyzer for ClassicFrameAnalyzer {
         }
         let (w, h) = (img.width, img.height);
         let total = (w * h) as f64;
-        let (mut veg, mut sky, mut road, mut soil, mut edges) = (0usize, 0usize, 0usize, 0usize, 0usize);
+        let (mut veg, mut sky, mut road, mut soil, mut edges) =
+            (0usize, 0usize, 0usize, 0usize, 0usize);
         let (mut ahead_road, mut ahead_total) = (0usize, 0usize);
         let gray = |x: usize, y: usize| {
             let (r, g, b) = img.px(x, y);
@@ -149,13 +162,16 @@ impl FrameAnalyzer for ClassicFrameAnalyzer {
             notes: Vec::new(),
         };
         if a.vegetation_fraction > 0.35 {
-            a.notes.push("багато рослинності в кадрі — можливий ліс чи лісосмуга".into());
+            a.notes
+                .push("багато рослинності в кадрі — можливий ліс чи лісосмуга".into());
         }
         if !a.road_ahead {
             a.notes.push("дорогу перед машиною в кадрі не видно".into());
         }
         if a.bare_soil_fraction > 0.15 {
-            a.notes.push("помітна оголена земля — можливі насипи, окопи чи свіжі земляні роботи".into());
+            a.notes.push(
+                "помітна оголена земля — можливі насипи, окопи чи свіжі земляні роботи".into(),
+            );
         }
         Ok(a)
     }
@@ -173,7 +189,11 @@ impl<B: InferenceBackend> FrameAnalyzer for ModelFrameAnalyzer<B> {
         let out = self.backend.infer(&input, &[1, img.height, img.width, 3])?;
         let n = img.width * img.height;
         if out.len() != n * 5 {
-            return Err(Error::invalid(format!("модель повернула {} значень, очікувалося {}", out.len(), n * 5)));
+            return Err(Error::invalid(format!(
+                "модель повернула {} значень, очікувалося {}",
+                out.len(),
+                n * 5
+            )));
         }
         let mut counts = [0usize; 5];
         let (mut ahead_road, mut ahead_total) = (0usize, 0usize);
@@ -257,7 +277,9 @@ mod tests {
 
     #[test]
     fn model_analyzer() {
-        let a = ModelFrameAnalyzer { backend: AllRoad }.analyze(&synthetic_frame(20, 10)).unwrap();
+        let a = ModelFrameAnalyzer { backend: AllRoad }
+            .analyze(&synthetic_frame(20, 10))
+            .unwrap();
         assert!(a.road_ahead && (a.road_fraction - 1.0).abs() < 1e-9);
     }
 }

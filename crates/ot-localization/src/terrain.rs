@@ -33,13 +33,21 @@ pub struct TerrainMatcher {
 
 impl Default for TerrainMatcher {
     fn default() -> Self {
-        Self { search_radius_m: 300.0, step_m: 10.0 }
+        Self {
+            search_radius_m: 300.0,
+            step_m: 10.0,
+        }
     }
 }
 
 impl TerrainMatcher {
     /// `track` — точки шляху за одометрією, `measured` — виміряні висоти землі в цих точках.
-    pub fn locate(&self, map: &dyn HeightMap, track: &[(f64, f64)], measured: &[f64]) -> Option<TerrainFix> {
+    pub fn locate(
+        &self,
+        map: &dyn HeightMap,
+        track: &[(f64, f64)],
+        measured: &[f64],
+    ) -> Option<TerrainFix> {
         if track.len() != measured.len() || track.len() < 8 {
             return None;
         }
@@ -60,7 +68,12 @@ impl TerrainMatcher {
                     continue;
                 }
                 let mean_h = h.iter().sum::<f64>() / h.len() as f64;
-                let mad = h.iter().zip(measured).map(|(a, b)| ((a - mean_h) - (b - mean_m)).abs()).sum::<f64>() / h.len() as f64;
+                let mad = h
+                    .iter()
+                    .zip(measured)
+                    .map(|(a, b)| ((a - mean_h) - (b - mean_m)).abs())
+                    .sum::<f64>()
+                    / h.len() as f64;
                 results.push((mad, ox, oy));
             }
         }
@@ -72,7 +85,12 @@ impl TerrainMatcher {
             .find(|r| ((r.1 - best.1).powi(2) + (r.2 - best.2).powi(2)).sqrt() > 3.0 * self.step_m)
             .map(|r| r.0)
             .unwrap_or(f64::INFINITY);
-        Some(TerrainFix { dx: best.1, dy: best.2, score_m: best.0, distinctiveness: second / best.0.max(0.05) })
+        Some(TerrainFix {
+            dx: best.1,
+            dy: best.2,
+            score_m: best.0,
+            distinctiveness: second / best.0.max(0.05),
+        })
     }
 }
 
@@ -81,17 +99,31 @@ mod tests {
     use super::*;
 
     fn hills(x: f64, y: f64) -> Option<f64> {
-        Some(150.0 + 12.0 * (x / 230.0).sin() * (y / 170.0).cos() + 6.0 * ((x + 2.0 * y) / 90.0).sin())
+        Some(
+            150.0
+                + 12.0 * (x / 230.0).sin() * (y / 170.0).cos()
+                + 6.0 * ((x + 2.0 * y) / 90.0).sin(),
+        )
     }
 
     #[test]
     fn finds_offset_on_hilly_terrain() {
         let truth_offset = (70.0, -40.0);
         // справжній шлях, а одометрія думає, що він зсунутий
-        let track: Vec<(f64, f64)> = (0..60).map(|k| (k as f64 * 25.0, 10.0 * (k as f64 / 10.0).sin())).collect();
-        let measured: Vec<f64> = track.iter().map(|p| hills(p.0 + truth_offset.0, p.1 + truth_offset.1).unwrap() + 3.0).collect();
-        let fix = TerrainMatcher::default().locate(&hills, &track, &measured).unwrap();
-        assert!((fix.dx - truth_offset.0).abs() <= 10.0 && (fix.dy - truth_offset.1).abs() <= 10.0, "{fix:?}");
+        let track: Vec<(f64, f64)> = (0..60)
+            .map(|k| (k as f64 * 25.0, 10.0 * (k as f64 / 10.0).sin()))
+            .collect();
+        let measured: Vec<f64> = track
+            .iter()
+            .map(|p| hills(p.0 + truth_offset.0, p.1 + truth_offset.1).unwrap() + 3.0)
+            .collect();
+        let fix = TerrainMatcher::default()
+            .locate(&hills, &track, &measured)
+            .unwrap();
+        assert!(
+            (fix.dx - truth_offset.0).abs() <= 10.0 && (fix.dy - truth_offset.1).abs() <= 10.0,
+            "{fix:?}"
+        );
         assert!(fix.score_m < 1.0);
     }
 }

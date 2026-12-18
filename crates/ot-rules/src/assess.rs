@@ -9,6 +9,8 @@ pub struct Exceedance {
     pub parameter: String,
     pub value: f64,
     pub limit: f64,
+    /// true — тонни, false — метри.
+    pub is_mass: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -50,20 +52,30 @@ fn group_limit(j: &Jurisdiction, axles: usize) -> f64 {
 pub fn assess(j: &Jurisdiction, convoy: &Convoy, facts: Facts) -> Assessment {
     let l = &j.limits;
     let mut ex = Vec::new();
-    let mut push = |p: &str, v: f64, lim: f64| {
+    let mut push = |p: &str, v: f64, lim: f64, is_mass: bool| {
         if v > lim + 1e-9 {
-            ex.push(Exceedance { parameter: p.to_string(), value: v, limit: lim });
+            ex.push(Exceedance {
+                parameter: p.to_string(),
+                value: v,
+                limit: lim,
+                is_mass,
+            });
             true
         } else {
             false
         }
     };
     let mut oversize = false;
-    oversize |= push("ширина", convoy.width_m, l.width_m);
-    oversize |= push("висота", convoy.height_m, l.height_m);
-    oversize |= push("довжина", convoy.length_m, l.length_m);
-    oversize |= push("звис ззаду", convoy.rear_overhang_m, l.rear_overhang_m);
-    let mut overweight = push("фактична маса", convoy.gross_mass_t, l.gross_mass_t);
+    oversize |= push("ширина", convoy.width_m, l.width_m, false);
+    oversize |= push("висота", convoy.height_m, l.height_m, false);
+    oversize |= push("довжина", convoy.length_m, l.length_m, false);
+    oversize |= push(
+        "звис ззаду",
+        convoy.rear_overhang_m,
+        l.rear_overhang_m,
+        false,
+    );
+    let mut overweight = push("фактична маса", convoy.gross_mass_t, l.gross_mass_t, true);
     for (i, g) in convoy.axle_groups(l.group_spacing_m).iter().enumerate() {
         let name = match g.axles {
             1 => format!("одиночна вісь (група {})", i + 1),
@@ -71,7 +83,7 @@ pub fn assess(j: &Jurisdiction, convoy: &Convoy, facts: Facts) -> Assessment {
             3 => format!("строєні осі (група {})", i + 1),
             n => format!("група з {n} осей (група {})", i + 1),
         };
-        overweight |= push(&name, g.total_load_t, group_limit(j, g.axles));
+        overweight |= push(&name, g.total_load_t, group_limit(j, g.axles), true);
     }
 
     let mut facts = facts;
@@ -87,7 +99,10 @@ pub fn assess(j: &Jurisdiction, convoy: &Convoy, facts: Facts) -> Assessment {
         .requirements
         .iter()
         .filter(|r| r.when.eval(&facts))
-        .map(|r| TriggeredRequirement { rule: r.clone(), because: r.when.describe() })
+        .map(|r| TriggeredRequirement {
+            rule: r.clone(),
+            because: r.when.describe(),
+        })
         .collect();
 
     Assessment {
@@ -103,10 +118,18 @@ pub fn assess(j: &Jurisdiction, convoy: &Convoy, facts: Facts) -> Assessment {
 
 impl Facts {
     fn numeric_pairs(&self) -> Vec<(String, f64)> {
-        ["width_m", "height_m", "length_m", "gross_mass_t", "max_axle_t", "rear_overhang_m", "front_overhang_m"]
-            .iter()
-            .filter_map(|k| self.num(k).map(|v| (k.to_string(), v)))
-            .collect()
+        [
+            "width_m",
+            "height_m",
+            "length_m",
+            "gross_mass_t",
+            "max_axle_t",
+            "rear_overhang_m",
+            "front_overhang_m",
+        ]
+        .iter()
+        .filter_map(|k| self.num(k).map(|v| (k.to_string(), v)))
+        .collect()
     }
 }
 
@@ -117,9 +140,19 @@ mod tests {
     use ot_core::Axle;
 
     fn convoy(width: f64, height: f64, len: f64, axle: f64, n: usize) -> Convoy {
-        let mut axles = vec![Axle { spacing_m: 0.0, load_t: axle, wheels: 2, driving: false }];
+        let mut axles = vec![Axle {
+            spacing_m: 0.0,
+            load_t: axle,
+            wheels: 2,
+            driving: false,
+        }];
         for _ in 1..n {
-            axles.push(Axle { spacing_m: 3.0, load_t: axle, wheels: 4, driving: true });
+            axles.push(Axle {
+                spacing_m: 3.0,
+                load_t: axle,
+                wheels: 4,
+                driving: true,
+            });
         }
         Convoy {
             tractor: "t".into(),
@@ -161,7 +194,14 @@ mod tests {
         let a = assess(&j, &convoy(3.9, 4.6, 20.0, 9.0, 5), facts);
         assert!(a.oversize);
         let ids = ids(&a);
-        for id in ["ua_police_permit", "ua_route_approval", "ua_cover_vehicle", "ua_police_escort", "ua_utilities", "ua_railway"] {
+        for id in [
+            "ua_police_permit",
+            "ua_route_approval",
+            "ua_cover_vehicle",
+            "ua_police_escort",
+            "ua_utilities",
+            "ua_railway",
+        ] {
             assert!(ids.contains(&id), "{id} не спрацював: {ids:?}");
         }
     }

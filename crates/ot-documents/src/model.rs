@@ -8,7 +8,10 @@ pub enum Block {
     Para(String),
     Warning(String),
     Bullets(Vec<String>),
-    Table { header: Vec<String>, rows: Vec<Vec<String>> },
+    Table {
+        header: Vec<String>,
+        rows: Vec<Vec<String>>,
+    },
     /// Місце для підпису: підпис ставить людина.
     Signature(String),
 }
@@ -31,7 +34,10 @@ impl Document {
         let mut s = String::new();
         for b in &self.blocks {
             match b {
-                Block::Heading(l, t) => s.push_str(&format!("{} {t}\n\n", "#".repeat((*l).clamp(1, 6) as usize))),
+                Block::Heading(l, t) => s.push_str(&format!(
+                    "{} {t}\n\n",
+                    "#".repeat((*l).clamp(1, 6) as usize)
+                )),
                 Block::Para(t) => s.push_str(&format!("{t}\n\n")),
                 Block::Warning(t) => s.push_str(&format!("> **{t}**\n\n")),
                 Block::Bullets(v) => {
@@ -41,14 +47,26 @@ impl Document {
                     s.push('\n');
                 }
                 Block::Table { header, rows } => {
-                    s.push_str(&format!("| {} |\n", header.iter().map(|h| md_cell(h)).collect::<Vec<_>>().join(" | ")));
+                    s.push_str(&format!(
+                        "| {} |\n",
+                        header
+                            .iter()
+                            .map(|h| md_cell(h))
+                            .collect::<Vec<_>>()
+                            .join(" | ")
+                    ));
                     s.push_str(&format!("|{}\n", "---|".repeat(header.len())));
                     for r in rows {
-                        s.push_str(&format!("| {} |\n", r.iter().map(|c| md_cell(c)).collect::<Vec<_>>().join(" | ")));
+                        s.push_str(&format!(
+                            "| {} |\n",
+                            r.iter().map(|c| md_cell(c)).collect::<Vec<_>>().join(" | ")
+                        ));
                     }
                     s.push('\n');
                 }
-                Block::Signature(who) => s.push_str(&format!("\n______________________ ({who})\n\n")),
+                Block::Signature(who) => {
+                    s.push_str(&format!("\n______________________ ({who})\n\n"))
+                }
             }
         }
         s
@@ -72,7 +90,10 @@ mod tests {
             blocks: vec![
                 Block::Heading(1, "Заява".into()),
                 Block::Warning("ЧЕРНЕТКА".into()),
-                Block::Table { header: vec!["a".into(), "b".into()], rows: vec![vec!["1|2".into(), "3".into()]] },
+                Block::Table {
+                    header: vec!["a".into(), "b".into()],
+                    rows: vec![vec!["1|2".into(), "3".into()]],
+                },
                 Block::Signature("підпис".into()),
             ],
         };

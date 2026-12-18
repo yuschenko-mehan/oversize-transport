@@ -1,0 +1,39 @@
+{
+  "id": "ДЕМО-001",
+  "jurisdiction": "UA",
+  "cargo": {
+    "kind": "bulldozer",
+    "description": "Бульдозер гусеничний (демо), неподільний",
+    "length_m": 7.2,
+    "width_m": 3.9,
+    "height_m": 3.4,
+    "mass_t": 27.0,
+    "divisible": false,
+    "self_propelled": false
+  },
+  "convoy": {
+    "tractor": "Сідельний тягач 6×4 (демо)",
+    "tractor_plate": "AA0000AA",
+    "trailer": "Низькорамний напівпричіп (трал), 3 осі (демо)",
+    "trailer_plate": "AA0000XF",
+    "length_m": 19.5,
+    "width_m": 3.9,
+    "height_m": 4.3,
+    "gross_mass_t": 52.0,
+    "axles": [
+      {"spacing_m": 0.0, "load_t": 7.0, "wheels": 2, "driving": false},
+      {"spacing_m": 3.6, "load_t": 9.5, "wheels": 4, "driving": true},
+      {"spacing_m": 1.35, "load_t": 9.5, "wheels": 4, "driving": true},
+      {"spacing_m": 7.5, "load_t": 8.7, "wheels": 8, "driving": false},
+      {"spacing_m": 1.36, "load_t": 8.7, "wheels": 8, "driving": false},
+      {"spacing_m": 1.36, "load_t": 8.6, "wheels": 8, "driving": false}
+    ],
+    "rear_overhang_m": 0.0,
+    "min_turn_radius_m": 13.0,
+    "max_speed_kmh": 40
+  },
+  "carrier": {"name": "ТОВ «Демо-Перевізник»", "code": "", "address": "м. Київ", "phone": "", "email": ""},
+  "date_from": "2027-01-11",
+  "date_to": "2027-01-12",
+  "trips": 1
+}

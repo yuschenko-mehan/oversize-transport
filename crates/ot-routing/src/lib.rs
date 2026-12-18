@@ -47,7 +47,11 @@ impl Default for RoutingOptions {
 
 impl RoutingOptions {
     pub fn from_limits(l: &ot_rules::Limits) -> Self {
-        Self { height_margin_m: l.clearance_height_margin_m, width_margin_m: l.clearance_width_margin_m, ..Default::default() }
+        Self {
+            height_margin_m: l.clearance_height_margin_m,
+            width_margin_m: l.clearance_width_margin_m,
+            ..Default::default()
+        }
     }
 }
 
@@ -117,9 +121,21 @@ impl RoutePlan {
     pub fn route_facts(&self) -> RouteFacts {
         RouteFacts {
             regions: self.regions.clone(),
-            rail_crossings: self.structures.iter().filter(|s| s.kind == "залізничний переїзд").count(),
-            bridges: self.structures.iter().filter(|s| s.kind == "міст / шляхопровід").count(),
-            power_lines: self.structures.iter().filter(|s| s.kind == "ЛЕП / контактна мережа").count(),
+            rail_crossings: self
+                .structures
+                .iter()
+                .filter(|s| s.kind == "залізничний переїзд")
+                .count(),
+            bridges: self
+                .structures
+                .iter()
+                .filter(|s| s.kind == "міст / шляхопровід")
+                .count(),
+            power_lines: self
+                .structures
+                .iter()
+                .filter(|s| s.kind == "ЛЕП / контактна мережа")
+                .count(),
             near_mine_zone: self.nearest_explosive_m.is_some_and(|d| d < 5_000.0),
             urban: self.urban,
         }
@@ -159,17 +175,25 @@ impl PartialOrd for State {
 
 impl<'a> Planner<'a> {
     pub fn new(roads: &'a RoadNetwork, hazards: &'a HazardIndex, dem: Option<&'a Dem>) -> Self {
-        Self { roads, hazards, dem }
+        Self {
+            roads,
+            hazards,
+            dem,
+        }
     }
 
     fn eval_edge(&self, ei: usize, c: &Convoy, o: &RoutingOptions) -> EdgeEval {
         let e = &self.roads.edges[ei];
         let a = &e.attrs;
         let mut blocked = Vec::new();
-        if a.max_height_m.is_some_and(|h| c.height_m + o.height_margin_m > h) {
+        if a.max_height_m
+            .is_some_and(|h| c.height_m + o.height_margin_m > h)
+        {
             blocked.push(BlockReason::Height);
         }
-        if a.max_width_m.is_some_and(|w| c.width_m + o.width_margin_m > w) {
+        if a.max_width_m
+            .is_some_and(|w| c.width_m + o.width_margin_m > w)
+        {
             blocked.push(BlockReason::Width);
         }
         if a.max_weight_t.is_some_and(|w| c.gross_mass_t > w) {
@@ -178,7 +202,10 @@ impl<'a> Planner<'a> {
         if a.max_axle_t.is_some_and(|w| c.max_axle_load_t() > w) {
             blocked.push(BlockReason::AxleLoad);
         }
-        if !o.allow_power_line_lift && a.power_line_height_m.is_some_and(|h| c.height_m + o.height_margin_m > h) {
+        if !o.allow_power_line_lift
+            && a.power_line_height_m
+                .is_some_and(|h| c.height_m + o.height_margin_m > h)
+        {
             blocked.push(BlockReason::PowerLine);
         }
         if !a.paved && c.gross_mass_t > o.unpaved_max_mass_t {
@@ -202,14 +229,34 @@ impl<'a> Planner<'a> {
         if let Some(g) = grade {
             factor *= 1.0 + (g / o.max_grade_pct).powi(2) * 0.5;
         }
-        EdgeEval { blocked, factor, warnings: hz.warnings, nearest_explosive_m: hz.nearest_explosive_m, grade }
+        EdgeEval {
+            blocked,
+            factor,
+            warnings: hz.warnings,
+            nearest_explosive_m: hz.nearest_explosive_m,
+            grade,
+        }
     }
 
     /// Найкоротший допустимий маршрут від `from` до `to`.
-    pub fn plan(&self, from: LatLon, to: LatLon, c: &Convoy, o: &RoutingOptions) -> Result<RoutePlan> {
-        let (s, ds) = self.roads.nearest_node(&from).ok_or_else(|| Error::NotFound("дорожній граф порожній".into()))?;
-        let (t, dt) = self.roads.nearest_node(&to).ok_or_else(|| Error::NotFound("дорожній граф порожній".into()))?;
-        let evals: Vec<EdgeEval> = (0..self.roads.edges.len()).map(|i| self.eval_edge(i, c, o)).collect();
+    pub fn plan(
+        &self,
+        from: LatLon,
+        to: LatLon,
+        c: &Convoy,
+        o: &RoutingOptions,
+    ) -> Result<RoutePlan> {
+        let (s, ds) = self
+            .roads
+            .nearest_node(&from)
+            .ok_or_else(|| Error::NotFound("дорожній граф порожній".into()))?;
+        let (t, dt) = self
+            .roads
+            .nearest_node(&to)
+            .ok_or_else(|| Error::NotFound("дорожній граф порожній".into()))?;
+        let evals: Vec<EdgeEval> = (0..self.roads.edges.len())
+            .map(|i| self.eval_edge(i, c, o))
+            .collect();
         let mut excluded: BTreeMap<String, usize> = BTreeMap::new();
         for ev in &evals {
             for r in &ev.blocked {
@@ -257,7 +304,9 @@ impl<'a> Planner<'a> {
                 if long && defl > o.max_deflection_deg {
                     continue;
                 }
-                let nc = cost + ne.length_m * evals[ni].factor + o.turn_penalty_m * (defl / 90.0).powi(2);
+                let nc = cost
+                    + ne.length_m * evals[ni].factor
+                    + o.turn_penalty_m * (defl / 90.0).powi(2);
                 if nc < dist[ni] {
                     dist[ni] = nc;
                     prev[ni] = Some(edge);
@@ -301,7 +350,13 @@ impl<'a> Planner<'a> {
                     l.length_m += e.length_m;
                     l.to = *e.geometry.last().expect("ребро має точки");
                 }
-                _ => legs.push(RouteLeg { road: a.name.clone(), length_m: e.length_m, from: e.geometry[0], to: *e.geometry.last().expect("ребро має точки"), region: a.region.clone() }),
+                _ => legs.push(RouteLeg {
+                    road: a.name.clone(),
+                    length_m: e.length_m,
+                    from: e.geometry[0],
+                    to: *e.geometry.last().expect("ребро має точки"),
+                    region: a.region.clone(),
+                }),
             }
             if let Some(r) = &a.region {
                 if regions.last() != Some(r) && !regions.contains(r) {
@@ -311,20 +366,51 @@ impl<'a> Planner<'a> {
             urban |= a.urban;
             let mid = e.geometry[e.geometry.len() / 2];
             if a.bridge {
-                let detail = format!(
-                    "{}{}",
-                    a.max_height_m.map(|h| format!("габарит по висоті {h:.2} м (запас {:.2} м); ", h - c.height_m)).unwrap_or_default(),
-                    a.max_weight_t.map(|w| format!("обмеження маси {w:.0} т")).unwrap_or_else(|| "обмеження маси не вказане — уточнити у власника".into())
-                );
-                structures.push(StructureOnRoute { kind: "міст / шляхопровід".into(), road: a.name.clone(), location: mid, detail });
+                let detail =
+                    format!(
+                        "{}{}",
+                        a.max_height_m
+                            .map(|h| format!(
+                                "габарит по висоті {h:.2} м (запас {:.2} м); ",
+                                h - c.height_m
+                            ))
+                            .unwrap_or_default(),
+                        a.max_weight_t
+                            .map(|w| format!("обмеження маси {w:.0} т"))
+                            .unwrap_or_else(
+                                || "обмеження маси не вказане — уточнити у власника".into()
+                            )
+                    );
+                structures.push(StructureOnRoute {
+                    kind: "міст / шляхопровід".into(),
+                    road: a.name.clone(),
+                    location: mid,
+                    detail,
+                });
             } else if let Some(h) = a.max_height_m {
-                structures.push(StructureOnRoute { kind: "обмеження висоти".into(), road: a.name.clone(), location: mid, detail: format!("{h:.2} м, запас {:.2} м", h - c.height_m) });
+                structures.push(StructureOnRoute {
+                    kind: "обмеження висоти".into(),
+                    road: a.name.clone(),
+                    location: mid,
+                    detail: format!("{h:.2} м, запас {:.2} м", h - c.height_m),
+                });
             }
             if a.rail_crossing {
-                structures.push(StructureOnRoute { kind: "залізничний переїзд".into(), road: a.name.clone(), location: mid, detail: "потрібна заявка до власника переїзду, якщо габарит/маса понад пороги".into() });
+                structures.push(StructureOnRoute {
+                    kind: "залізничний переїзд".into(),
+                    road: a.name.clone(),
+                    location: mid,
+                    detail: "потрібна заявка до власника переїзду, якщо габарит/маса понад пороги"
+                        .into(),
+                });
             }
             if let Some(h) = a.power_line_height_m {
-                structures.push(StructureOnRoute { kind: "ЛЕП / контактна мережа".into(), road: a.name.clone(), location: mid, detail: format!("висота дротів {h:.2} м, запас {:.2} м", h - c.height_m) });
+                structures.push(StructureOnRoute {
+                    kind: "ЛЕП / контактна мережа".into(),
+                    road: a.name.clone(),
+                    location: mid,
+                    detail: format!("висота дротів {h:.2} м, запас {:.2} м", h - c.height_m),
+                });
             }
             for w in &ev.warnings {
                 if !warnings.contains(w) {
@@ -337,11 +423,19 @@ impl<'a> Planner<'a> {
             if let Some(g) = ev.grade {
                 max_grade = Some(max_grade.map_or(g, |x: f64| x.max(g)));
             }
-            let speed = if a.urban { 30.0f64.min(c.max_speed_kmh) } else if a.paved { c.max_speed_kmh } else { 20.0f64.min(c.max_speed_kmh) };
+            let speed = if a.urban {
+                30.0f64.min(c.max_speed_kmh)
+            } else if a.paved {
+                c.max_speed_kmh
+            } else {
+                20.0f64.min(c.max_speed_kmh)
+            };
             hours += e.length_m / 1000.0 / speed.max(1.0);
         }
         // однакові споруди з двох напрямків не дублюємо
-        structures.dedup_by(|a, b| a.kind == b.kind && a.road == b.road && a.location.haversine_m(&b.location) < 50.0);
+        structures.dedup_by(|a, b| {
+            a.kind == b.kind && a.road == b.road && a.location.haversine_m(&b.location) < 50.0
+        });
         if ds > 500.0 || dt > 500.0 {
             warnings.push(format!("Початок або кінець далеко від дороги в карті ({ds:.0} м / {dt:.0} м) — перевірте під'їзд вручну"));
         }
@@ -396,7 +490,12 @@ mod tests {
             width_m: 3.0,
             height_m: height,
             gross_mass_t: 40.0,
-            axles: vec![Axle { spacing_m: 0.0, load_t: 40.0, wheels: 4, driving: true }],
+            axles: vec![Axle {
+                spacing_m: 0.0,
+                load_t: 40.0,
+                wheels: 4,
+                driving: true,
+            }],
             front_overhang_m: 0.0,
             rear_overhang_m: 0.0,
             min_turn_radius_m: 12.0,
@@ -405,8 +504,21 @@ mod tests {
     }
 
     fn mines() -> HazardIndex {
-        let ring = vec![LatLon::new(49.97, 30.04), LatLon::new(49.97, 30.06), LatLon::new(49.99, 30.06), LatLon::new(49.99, 30.04), LatLon::new(49.97, 30.04)];
-        let z = HazardZone { id: "демо-зона".into(), kind: HazardKind::MineSuspected, rings: vec![ring], source: "тест".into(), source_date: Some("2026-12-18".into()), note: String::new() };
+        let ring = vec![
+            LatLon::new(49.97, 30.04),
+            LatLon::new(49.97, 30.06),
+            LatLon::new(49.99, 30.06),
+            LatLon::new(49.99, 30.04),
+            LatLon::new(49.97, 30.04),
+        ];
+        let z = HazardZone {
+            id: "демо-зона".into(),
+            kind: HazardKind::MineSuspected,
+            rings: vec![ring],
+            source: "тест".into(),
+            source_date: Some("2026-12-18".into()),
+            note: String::new(),
+        };
         HazardIndex::new(vec![z], Policy::default(), LatLon::new(50.0, 30.0))
     }
 
@@ -417,11 +529,28 @@ mod tests {
         let p = Planner::new(&roads, &hz, None);
         let a = LatLon::new(50.0, 30.0);
         let b = LatLon::new(50.0, 30.10);
-        let low = p.plan(a, b, &convoy(3.8), &RoutingOptions::default()).unwrap();
-        assert!(low.legs.iter().any(|l| l.road == "Шляхопровід"), "{:?}", low.legs);
-        assert!(low.structures.iter().any(|s| s.kind == "міст / шляхопровід"));
-        let tall = p.plan(a, b, &convoy(4.5), &RoutingOptions::default()).unwrap();
-        assert!(tall.legs.iter().all(|l| l.road != "Шляхопровід" && l.road != "Через поле"), "{:?}", tall.legs);
+        let low = p
+            .plan(a, b, &convoy(3.8), &RoutingOptions::default())
+            .unwrap();
+        assert!(
+            low.legs.iter().any(|l| l.road == "Шляхопровід"),
+            "{:?}",
+            low.legs
+        );
+        assert!(low
+            .structures
+            .iter()
+            .any(|s| s.kind == "міст / шляхопровід"));
+        let tall = p
+            .plan(a, b, &convoy(4.5), &RoutingOptions::default())
+            .unwrap();
+        assert!(
+            tall.legs
+                .iter()
+                .all(|l| l.road != "Шляхопровід" && l.road != "Через поле"),
+            "{:?}",
+            tall.legs
+        );
         assert!(tall.legs.iter().any(|l| l.road == "Об'їзна"));
         assert!(tall.excluded.keys().any(|k| k.contains("низька споруда")));
         assert!(tall.excluded.keys().any(|k| k.contains("небезпечна зона")));
@@ -442,7 +571,9 @@ mod tests {
             e.attrs.paved = false;
         }
         let p2 = Planner::new(&roads2, &hz, None);
-        let err = p2.plan(LatLon::new(50.0, 30.0), LatLon::new(50.0, 30.1), &c, &o).unwrap_err();
+        let err = p2
+            .plan(LatLon::new(50.0, 30.0), LatLon::new(50.0, 30.1), &c, &o)
+            .unwrap_err();
         assert!(err.to_string().contains("ґрунтова"), "{err}");
     }
 }

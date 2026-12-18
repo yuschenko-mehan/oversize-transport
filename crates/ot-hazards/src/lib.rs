@@ -46,13 +46,18 @@ pub enum HazardKind {
 
 impl HazardKind {
     pub fn is_explosive(&self) -> bool {
-        matches!(self, HazardKind::MineConfirmed | HazardKind::MineSuspected | HazardKind::Uxo)
+        matches!(
+            self,
+            HazardKind::MineConfirmed | HazardKind::MineSuspected | HazardKind::Uxo
+        )
     }
 
     pub fn parse(s: &str) -> HazardKind {
         match s.to_ascii_lowercase().as_str() {
             "mine_confirmed" | "minefield" | "мінне_поле" => HazardKind::MineConfirmed,
-            "mine_suspected" | "mine" | "suspected" | "potential_mine" | "мінна_небезпека" => HazardKind::MineSuspected,
+            "mine_suspected" | "mine" | "suspected" | "potential_mine" | "мінна_небезпека" => {
+                HazardKind::MineSuspected
+            }
             "uxo" | "ordnance" => HazardKind::Uxo,
             "forest" | "wood" | "ліс" => HazardKind::Forest,
             "embankment" | "berm" | "насип" => HazardKind::Embankment,
@@ -119,7 +124,9 @@ impl Policy {
     /// Обробка для виду небезпеки. Для вибухонебезпечних — завжди Exclude, не менше [`MIN_MINE_BUFFER_M`].
     pub fn treatment(&self, k: HazardKind) -> Treatment {
         if k.is_explosive() {
-            return Treatment::Exclude { buffer_m: self.mine_buffer_m.max(MIN_MINE_BUFFER_M) };
+            return Treatment::Exclude {
+                buffer_m: self.mine_buffer_m.max(MIN_MINE_BUFFER_M),
+            };
         }
         match k {
             HazardKind::Forest => self.forest,
@@ -152,12 +159,20 @@ impl HazardZone {
         };
         let kind = HazardKind::parse(&f.str_prop(&["kind", "type", "hazard"]).unwrap_or_default());
         Some(Self {
-            id: f.id.clone().or_else(|| f.str_prop(&["id"])).unwrap_or_else(|| format!("zone-{n}")),
+            id: f
+                .id
+                .clone()
+                .or_else(|| f.str_prop(&["id"]))
+                .unwrap_or_else(|| format!("zone-{n}")),
             kind,
             rings,
-            source: f.str_prop(&["source"]).unwrap_or_else(|| "джерело не вказано".into()),
+            source: f
+                .str_prop(&["source"])
+                .unwrap_or_else(|| "джерело не вказано".into()),
             source_date: f.str_prop(&["source_date", "date"]),
-            note: f.str_prop(&["note", "name", "description"]).unwrap_or_default(),
+            note: f
+                .str_prop(&["note", "name", "description"])
+                .unwrap_or_default(),
         })
     }
 }
@@ -185,15 +200,32 @@ pub struct HazardIndex {
 impl HazardIndex {
     pub fn new(zones: Vec<HazardZone>, policy: Policy, origin: LatLon) -> Self {
         let frame = LocalFrame::new(origin);
-        let rings_xy: Vec<Vec<Vec<Pt>>> =
-            zones.iter().map(|z| z.rings.iter().map(|r| r.iter().map(|p| frame.to_xy(p)).collect()).collect()).collect();
+        let rings_xy: Vec<Vec<Vec<Pt>>> = zones
+            .iter()
+            .map(|z| {
+                z.rings
+                    .iter()
+                    .map(|r| r.iter().map(|p| frame.to_xy(p)).collect())
+                    .collect()
+            })
+            .collect();
         let bboxes = rings_xy
             .iter()
             .map(|rs| {
-                rs.iter().flatten().fold((f64::MAX, f64::MAX, f64::MIN, f64::MIN), |b, p| (b.0.min(p.0), b.1.min(p.1), b.2.max(p.0), b.3.max(p.1)))
+                rs.iter()
+                    .flatten()
+                    .fold((f64::MAX, f64::MAX, f64::MIN, f64::MIN), |b, p| {
+                        (b.0.min(p.0), b.1.min(p.1), b.2.max(p.0), b.3.max(p.1))
+                    })
             })
             .collect();
-        Self { zones, policy, frame, rings_xy, bboxes }
+        Self {
+            zones,
+            policy,
+            frame,
+            rings_xy,
+            bboxes,
+        }
     }
 
     pub fn empty(origin: LatLon) -> Self {
@@ -201,9 +233,15 @@ impl HazardIndex {
     }
 
     pub fn from_features(features: &[Feature], policy: Policy, origin: LatLon) -> Result<Self> {
-        let zones: Vec<HazardZone> = features.iter().enumerate().filter_map(|(i, f)| HazardZone::from_feature(f, i)).collect();
+        let zones: Vec<HazardZone> = features
+            .iter()
+            .enumerate()
+            .filter_map(|(i, f)| HazardZone::from_feature(f, i))
+            .collect();
         if zones.is_empty() && !features.is_empty() {
-            return Err(Error::invalid("у файлі небезпечних зон немає жодного полігона"));
+            return Err(Error::invalid(
+                "у файлі небезпечних зон немає жодного полігона",
+            ));
         }
         Ok(Self::new(zones, policy, origin))
     }
@@ -218,13 +256,19 @@ impl HazardIndex {
     }
 
     fn distance(&self, zi: usize, a: Pt, b: Pt) -> f64 {
-        self.rings_xy[zi].iter().map(|r| segment_ring_distance(a, b, r)).fold(f64::INFINITY, f64::min)
+        self.rings_xy[zi]
+            .iter()
+            .map(|r| segment_ring_distance(a, b, r))
+            .fold(f64::INFINITY, f64::min)
     }
 
     /// Оцінка відрізка дороги (кілька точок).
     pub fn evaluate_polyline(&self, line: &[LatLon]) -> SegmentHazard {
         let pts: Vec<Pt> = line.iter().map(|p| self.frame.to_xy(p)).collect();
-        let mut out = SegmentHazard { cost_factor: 1.0, ..Default::default() };
+        let mut out = SegmentHazard {
+            cost_factor: 1.0,
+            ..Default::default()
+        };
         let (mut lx0, mut ly0, mut lx1, mut ly1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
         for p in &pts {
             lx0 = lx0.min(p.0);
@@ -232,25 +276,40 @@ impl HazardIndex {
             lx1 = lx1.max(p.0);
             ly1 = ly1.max(p.1);
         }
-        let reach = self.policy.mine_warn_distance_m.max(self.policy.mine_buffer_m) + 10.0;
+        let reach = self
+            .policy
+            .mine_warn_distance_m
+            .max(self.policy.mine_buffer_m)
+            + 10.0;
         for (zi, z) in self.zones.iter().enumerate() {
             let b = self.bboxes[zi];
             if b.0 > lx1 + reach || b.2 < lx0 - reach || b.1 > ly1 + reach || b.3 < ly0 - reach {
                 continue;
             }
-            let d = pts.windows(2).map(|w| self.distance(zi, w[0], w[1])).fold(f64::INFINITY, f64::min);
+            let d = pts
+                .windows(2)
+                .map(|w| self.distance(zi, w[0], w[1]))
+                .fold(f64::INFINITY, f64::min);
             if z.kind.is_explosive() {
                 out.nearest_explosive_m = Some(out.nearest_explosive_m.map_or(d, |x| x.min(d)));
             }
             match self.policy.treatment(z.kind) {
-                Treatment::Exclude { buffer_m } if d <= buffer_m => out.blocked_by.push(z.id.clone()),
-                Treatment::Penalize { factor, buffer_m } if d <= buffer_m => out.cost_factor *= factor.max(1.0),
+                Treatment::Exclude { buffer_m } if d <= buffer_m => {
+                    out.blocked_by.push(z.id.clone())
+                }
+                Treatment::Penalize { factor, buffer_m } if d <= buffer_m => {
+                    out.cost_factor *= factor.max(1.0)
+                }
                 Treatment::Warn { buffer_m } if d <= buffer_m => {
-                    out.warnings.push(format!("{} «{}» за {:.0} м", z.kind.label_uk(), z.id, d))
+                    out.warnings
+                        .push(format!("{} «{}» за {:.0} м", z.kind.label_uk(), z.id, d))
                 }
                 _ => {}
             }
-            if z.kind.is_explosive() && d <= self.policy.mine_warn_distance_m && d > self.policy.mine_buffer_m.max(MIN_MINE_BUFFER_M) {
+            if z.kind.is_explosive()
+                && d <= self.policy.mine_warn_distance_m
+                && d > self.policy.mine_buffer_m.max(MIN_MINE_BUFFER_M)
+            {
                 out.warnings.push(format!(
                     "{} «{}» за {:.0} м від дороги: не з'їжджати з покриття, не зупинятися на узбіччі",
                     z.kind.label_uk(),
@@ -271,11 +330,17 @@ impl HazardIndex {
         }
         for z in self.zones.iter().filter(|z| z.kind.is_explosive()) {
             match &z.source_date {
-                None => w.push(format!("Зона «{}»: не вказана дата даних (джерело: {})", z.id, z.source)),
+                None => w.push(format!(
+                    "Зона «{}»: не вказана дата даних (джерело: {})",
+                    z.id, z.source
+                )),
                 Some(d) => {
                     if let (Some(a), Some(b)) = (days(d), days(today)) {
                         if b - a > self.policy.max_data_age_days {
-                            w.push(format!("Зона «{}»: дані від {d}, старші за {} днів — оновіть", z.id, self.policy.max_data_age_days));
+                            w.push(format!(
+                                "Зона «{}»: дані від {d}, старші за {} днів — оновіть",
+                                z.id, self.policy.max_data_age_days
+                            ));
                         }
                     }
                 }
@@ -306,20 +371,49 @@ mod tests {
     use super::*;
 
     fn square(lat: f64, lon: f64, d: f64) -> Vec<LatLon> {
-        vec![LatLon::new(lat, lon), LatLon::new(lat, lon + d), LatLon::new(lat + d, lon + d), LatLon::new(lat + d, lon), LatLon::new(lat, lon)]
+        vec![
+            LatLon::new(lat, lon),
+            LatLon::new(lat, lon + d),
+            LatLon::new(lat + d, lon + d),
+            LatLon::new(lat + d, lon),
+            LatLon::new(lat, lon),
+        ]
     }
 
     fn zone(id: &str, kind: HazardKind, ring: Vec<LatLon>) -> HazardZone {
-        HazardZone { id: id.into(), kind, rings: vec![ring], source: "тест".into(), source_date: Some("2026-12-10".into()), note: String::new() }
+        HazardZone {
+            id: id.into(),
+            kind,
+            rings: vec![ring],
+            source: "тест".into(),
+            source_date: Some("2026-12-10".into()),
+            note: String::new(),
+        }
     }
 
     #[test]
     fn mines_always_excluded_even_if_policy_says_warn() {
         let o = LatLon::new(50.0, 30.0);
-        let policy = Policy { mine_buffer_m: 0.0, ..Default::default() };
+        let policy = Policy {
+            mine_buffer_m: 0.0,
+            ..Default::default()
+        };
         // спроба послабити буфер нижче мінімуму
-        assert_eq!(policy.treatment(HazardKind::MineSuspected), Treatment::Exclude { buffer_m: MIN_MINE_BUFFER_M });
-        let idx = HazardIndex::new(vec![zone("m1", HazardKind::MineSuspected, square(50.0, 30.0, 0.01))], policy, o);
+        assert_eq!(
+            policy.treatment(HazardKind::MineSuspected),
+            Treatment::Exclude {
+                buffer_m: MIN_MINE_BUFFER_M
+            }
+        );
+        let idx = HazardIndex::new(
+            vec![zone(
+                "m1",
+                HazardKind::MineSuspected,
+                square(50.0, 30.0, 0.01),
+            )],
+            policy,
+            o,
+        );
         // дорога, що проходить за 30 м від зони, — заблокована мінімальним буфером
         let lat = 50.0 - 30.0 / 111_195.0;
         let h = idx.evaluate_polyline(&[LatLon::new(lat, 29.99), LatLon::new(lat, 30.02)]);
@@ -332,7 +426,15 @@ mod tests {
     #[test]
     fn warns_near_mines_and_ignores_far() {
         let o = LatLon::new(50.0, 30.0);
-        let idx = HazardIndex::new(vec![zone("m1", HazardKind::MineSuspected, square(50.0, 30.0, 0.01))], Policy::default(), o);
+        let idx = HazardIndex::new(
+            vec![zone(
+                "m1",
+                HazardKind::MineSuspected,
+                square(50.0, 30.0, 0.01),
+            )],
+            Policy::default(),
+            o,
+        );
         let lat = 50.0 - 500.0 / 111_195.0;
         let h = idx.evaluate_polyline(&[LatLon::new(lat, 29.99), LatLon::new(lat, 30.02)]);
         assert!(h.blocked_by.is_empty());
@@ -350,7 +452,10 @@ mod tests {
         let mut z = zone("m1", HazardKind::MineConfirmed, square(50.0, 30.0, 0.01));
         z.source_date = Some("2026-10-01".into());
         let idx = HazardIndex::new(vec![z], Policy::default(), o);
-        assert!(idx.data_warnings("2026-12-18").iter().any(|w| w.contains("старші")));
+        assert!(idx
+            .data_warnings("2026-12-18")
+            .iter()
+            .any(|w| w.contains("старші")));
         assert_eq!(days("2026-12-18").unwrap() - days("2026-12-17").unwrap(), 1);
         assert_eq!(days("2027-03-01").unwrap() - days("2027-02-28").unwrap(), 1);
     }
@@ -358,7 +463,11 @@ mod tests {
     #[test]
     fn forest_excluded_by_default() {
         let o = LatLon::new(50.0, 30.0);
-        let idx = HazardIndex::new(vec![zone("f", HazardKind::Forest, square(50.0, 30.0, 0.01))], Policy::default(), o);
+        let idx = HazardIndex::new(
+            vec![zone("f", HazardKind::Forest, square(50.0, 30.0, 0.01))],
+            Policy::default(),
+            o,
+        );
         let h = idx.evaluate_polyline(&[LatLon::new(50.005, 29.99), LatLon::new(50.005, 30.02)]);
         assert_eq!(h.blocked_by, vec!["f".to_string()]);
     }

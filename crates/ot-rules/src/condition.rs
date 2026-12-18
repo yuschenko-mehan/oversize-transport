@@ -38,8 +38,16 @@ impl Condition {
         match self {
             Condition::Always => "завжди".into(),
             Condition::Never => "ніколи".into(),
-            Condition::Any(v) => v.iter().map(|c| c.describe()).collect::<Vec<_>>().join(" або "),
-            Condition::All(v) => v.iter().map(|c| c.describe()).collect::<Vec<_>>().join(" і "),
+            Condition::Any(v) => v
+                .iter()
+                .map(|c| c.describe())
+                .collect::<Vec<_>>()
+                .join(" або "),
+            Condition::All(v) => v
+                .iter()
+                .map(|c| c.describe())
+                .collect::<Vec<_>>()
+                .join(" і "),
             Condition::Not(c) => format!("не ({})", c.describe()),
             Condition::Gt(k, x) => format!("{} > {x}", fact_label(k)),
             Condition::Ge(k, x) => format!("{} ≥ {x}", fact_label(k)),

@@ -54,7 +54,11 @@ impl LocalFrame {
     pub fn new(origin: LatLon) -> Self {
         let m_per_deg_lat = EARTH_RADIUS_M.to_radians();
         let m_per_deg_lon = m_per_deg_lat * origin.lat.to_radians().cos();
-        Self { origin, m_per_deg_lat, m_per_deg_lon }
+        Self {
+            origin,
+            m_per_deg_lat,
+            m_per_deg_lon,
+        }
     }
 
     /// (x на схід, y на північ) у метрах.

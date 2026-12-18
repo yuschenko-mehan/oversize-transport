@@ -131,7 +131,11 @@ impl Convoy {
                 g.total_load_t += a.load_t;
                 g.max_single_t = g.max_single_t.max(a.load_t);
             } else {
-                groups.push(AxleGroup { axles: 1, total_load_t: a.load_t, max_single_t: a.load_t });
+                groups.push(AxleGroup {
+                    axles: 1,
+                    total_load_t: a.load_t,
+                    max_single_t: a.load_t,
+                });
             }
         }
         groups
@@ -235,12 +239,42 @@ mod tests {
             height_m: 4.2,
             gross_mass_t: 50.0,
             axles: vec![
-                Axle { spacing_m: 0.0, load_t: 8.0, wheels: 2, driving: false },
-                Axle { spacing_m: 3.6, load_t: 10.5, wheels: 4, driving: true },
-                Axle { spacing_m: 1.35, load_t: 10.5, wheels: 4, driving: true },
-                Axle { spacing_m: 6.0, load_t: 7.0, wheels: 8, driving: false },
-                Axle { spacing_m: 1.36, load_t: 7.0, wheels: 8, driving: false },
-                Axle { spacing_m: 1.36, load_t: 7.0, wheels: 8, driving: false },
+                Axle {
+                    spacing_m: 0.0,
+                    load_t: 8.0,
+                    wheels: 2,
+                    driving: false,
+                },
+                Axle {
+                    spacing_m: 3.6,
+                    load_t: 10.5,
+                    wheels: 4,
+                    driving: true,
+                },
+                Axle {
+                    spacing_m: 1.35,
+                    load_t: 10.5,
+                    wheels: 4,
+                    driving: true,
+                },
+                Axle {
+                    spacing_m: 6.0,
+                    load_t: 7.0,
+                    wheels: 8,
+                    driving: false,
+                },
+                Axle {
+                    spacing_m: 1.36,
+                    load_t: 7.0,
+                    wheels: 8,
+                    driving: false,
+                },
+                Axle {
+                    spacing_m: 1.36,
+                    load_t: 7.0,
+                    wheels: 8,
+                    driving: false,
+                },
             ],
             front_overhang_m: 0.0,
             rear_overhang_m: 1.0,

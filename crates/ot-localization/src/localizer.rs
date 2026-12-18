@@ -66,7 +66,8 @@ impl Localizer {
             self.last_source = Some(PositionSource::Gnss);
         }
         if self.last_gnss != Some(trust) {
-            self.events.push(format!("t={:.0} с: {}", self.t, trust.label_uk()));
+            self.events
+                .push(format!("t={:.0} с: {}", self.t, trust.label_uk()));
         }
         self.last_gnss = Some(trust);
         trust
@@ -75,13 +76,18 @@ impl Localizer {
     /// Звірка скану з картою; повертає true, якщо положення уточнено.
     pub fn lidar_scan(&mut self, scan: &[(f64, f64)]) -> bool {
         let Some(icp) = &self.icp else { return false };
-        let Some(m) = icp.match_scan(scan, self.ekf.pose) else { return false };
+        let Some(m) = icp.match_scan(scan, self.ekf.pose) else {
+            return false;
+        };
         if m.inlier_ratio < 0.6 || m.rms_m > 1.0 {
             return false;
         }
         // захист від хибної звірки: стрибок не більший за 5σ
         if m.pose.dist(&self.ekf.pose) > 5.0 * self.ekf.sigma_xy().max(1.0) {
-            self.events.push(format!("t={:.0} с: звірку лідара відкинуто як неправдоподібну", self.t));
+            self.events.push(format!(
+                "t={:.0} с: звірку лідара відкинуто як неправдоподібну",
+                self.t
+            ));
             return false;
         }
         let r = (m.rms_m.max(0.1) * 1.5).powi(2);

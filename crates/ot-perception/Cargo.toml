@@ -3,7 +3,6 @@ name = "ot-perception"
 description = "Аналіз рельєфу й перешкод з лідара та камер: ґрунт, ухили, насипи, ліс, дроти, габаритний коридор"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
 
 [dependencies]
 ot-core.workspace = true

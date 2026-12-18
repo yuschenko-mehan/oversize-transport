@@ -57,7 +57,11 @@ impl PointCloud {
                 .collect::<std::result::Result<_, _>>()
                 .map_err(|_| Error::invalid(format!("{}:{}: не число", path.display(), n + 1)))?;
             if vals.len() < 3 {
-                return Err(Error::invalid(format!("{}:{}: потрібно щонайменше x y z", path.display(), n + 1)));
+                return Err(Error::invalid(format!(
+                    "{}:{}: потрібно щонайменше x y z",
+                    path.display(),
+                    n + 1
+                )));
             }
             points.push(Point {
                 x: vals[0],
@@ -89,7 +93,20 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("c.xyz");
         let c = PointCloud {
-            points: vec![Point { x: 1.0, y: 2.0, z: 3.0, intensity: 7.0 }, Point { x: -1.0, y: 0.5, z: 0.25, intensity: 0.0 }],
+            points: vec![
+                Point {
+                    x: 1.0,
+                    y: 2.0,
+                    z: 3.0,
+                    intensity: 7.0,
+                },
+                Point {
+                    x: -1.0,
+                    y: 0.5,
+                    z: 0.25,
+                    intensity: 0.0,
+                },
+            ],
         };
         c.save_xyz(&p).unwrap();
         let d = PointCloud::load_xyz(&p).unwrap();

@@ -1,0 +1,560 @@
+//! Спільні допоміжні функції та підкоманди.
+
+use ot_ai::critic::check_clearance;
+use ot_ai::ollama::{OllamaClient, OllamaText, OllamaVision};
+use ot_ai::openai::OpenAiCompatible;
+use ot_ai::pisar::{DanteBridge, ModelPisar, OutboxPisar, PisarChain, Question, SecondOpinion};
+use ot_ai::translate::{translate_document, LlmTranslator, Translator};
+use ot_ai::zir::Zir;
+use ot_core::{Error, Lang, LatLon, Result, Shipment, Units};
+use ot_documents::{build_all, DocContext, Document};
+use ot_hazards::{HazardIndex, Policy};
+use ot_localization::sim::SimResult;
+use ot_maps::{Dem, RoadNetwork};
+use ot_perception::camera::{synthetic_frame, RgbImage};
+use ot_perception::synthetic::{demo_scene, SceneLayout};
+use ot_perception::{analyze_terrain, Envelope, PointCloud};
+use ot_routing::{Planner, RoutePlan, RoutingOptions};
+use ot_rules::{assess, Assessment, Facts, Jurisdiction};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+pub struct Ui {
+    pub lang: Lang,
+    pub units: Units,
+}
+
+impl Ui {
+    pub fn new(lang: &str, units: &str) -> Self {
+        Self {
+            lang: Lang::parse(lang).unwrap_or_default(),
+            units: if units.eq_ignore_ascii_case("imperial") {
+                Units::Imperial
+            } else {
+                Units::Metric
+            },
+        }
+    }
+}
+
+/// Сьогоднішня дата РРРР-ММ-ДД (UTC) без зовнішніх бібліотек.
+pub fn today() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0) as i64;
+    let z = secs.div_euclid(86_400) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+pub fn load_rules(spec: &str) -> Result<Vec<Jurisdiction>> {
+    spec.split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            let p = Path::new(s);
+            if p.exists() {
+                Jurisdiction::load(p)
+            } else {
+                Jurisdiction::builtin(s)
+            }
+        })
+        .collect()
+}
+
+pub struct World {
+    pub roads: RoadNetwork,
+    pub hazards: HazardIndex,
+    pub dem: Option<Dem>,
+}
+
+pub fn load_world(
+    roads: &Path,
+    hazards: Option<&Path>,
+    dem: Option<&Path>,
+    origin: LatLon,
+) -> Result<World> {
+    let roads = RoadNetwork::load_geojson(roads)?;
+    if roads.edges.is_empty() {
+        return Err(Error::invalid("у файлі доріг немає жодної лінії"));
+    }
+    let hazards = match hazards {
+        Some(p) => HazardIndex::load(p, Policy::default(), origin)?,
+        None => HazardIndex::empty(origin),
+    };
+    let dem = dem.map(Dem::load).transpose()?;
+    Ok(World {
+        roads,
+        hazards,
+        dem,
+    })
+}
+
+pub fn plan_route(
+    w: &World,
+    s: &Shipment,
+    j: &Jurisdiction,
+    from: LatLon,
+    to: LatLon,
+) -> Result<RoutePlan> {
+    Planner::new(&w.roads, &w.hazards, w.dem.as_ref()).plan(
+        from,
+        to,
+        &s.convoy,
+        &RoutingOptions::from_limits(&j.limits),
+    )
+}
+
+pub fn assess_with_route(j: &Jurisdiction, s: &Shipment, route: Option<&RoutePlan>) -> Assessment {
+    let mut facts = Facts::default();
+    if let Some(r) = route {
+        facts = facts.with_route(&r.route_facts());
+    }
+    facts.set_flag("dangerous_goods", s.cargo.dangerous_goods.is_some());
+    facts.set_flag("self_propelled", s.cargo.self_propelled);
+    assess(j, &s.convoy, facts)
+}
+
+pub fn route_geojson(r: &RoutePlan) -> serde_json::Value {
+    let coords: Vec<[f64; 2]> = r.polyline.iter().map(|p| [p.lon, p.lat]).collect();
+    let mut features = vec![serde_json::json!({
+        "type": "Feature",
+        "properties": {"name": "маршрут", "length_km": r.length_m / 1000.0, "status": "чернетка"},
+        "geometry": {"type": "LineString", "coordinates": coords}
+    })];
+    for s in &r.structures {
+        features.push(serde_json::json!({
+            "type": "Feature",
+            "properties": {"kind": s.kind, "road": s.road, "detail": s.detail},
+            "geometry": {"type": "Point", "coordinates": [s.location.lon, s.location.lat]}
+        }));
+    }
+    serde_json::json!({"type": "FeatureCollection", "features": features})
+}
+
+pub fn write_docs(docs: &[Document], dir: &Path) -> Result<Vec<PathBuf>> {
+    std::fs::create_dir_all(dir)?;
+    let mut out = Vec::new();
+    for d in docs {
+        let md = dir.join(format!("{}.md", d.id));
+        std::fs::write(&md, d.to_markdown())?;
+        let docx = dir.join(format!("{}.docx", d.id));
+        std::fs::write(&docx, ot_documents::docx::to_docx(d)?)?;
+        out.push(md);
+        out.push(docx);
+    }
+    Ok(out)
+}
+
+/// Перекладач ШІ, якщо локальна Ollama запущена; інакше None (буде словник без ШІ).
+pub fn ai_translator() -> Option<Box<dyn Translator>> {
+    let client = OllamaClient::default();
+    if !client.is_running() {
+        return None;
+    }
+    let model = std::env::var("OT_TEXT_MODEL").unwrap_or_else(|_| "qwen2.5:3b".into());
+    Some(Box::new(LlmTranslator {
+        model: OllamaText { client, model },
+    }))
+}
+
+/// Перекладає документи й записує поруч з оригіналами: `<id>.<lang>.md` з позначкою «машинний переклад».
+pub fn translate_docs(docs: &[Document], to: Lang, dir: &Path) -> Result<Vec<String>> {
+    let tr = ai_translator();
+    let mut log = Vec::new();
+    for d in docs.iter().filter(|d| d.lang != to) {
+        let t = translate_document(tr.as_deref(), &d.to_markdown(), d.lang, to);
+        let code = format!("{to:?}").to_lowercase();
+        let path = dir.join(format!("{}.{code}.md", d.id));
+        let mut text = format!(
+            "> **{}**\n>\n> Оригінал: {}.md ({})\n\n",
+            t.banner, d.id, t.translator
+        );
+        if !t.missing_numbers.is_empty() {
+            text.push_str(&format!(
+                "> ⚠ У перекладі не знайдено чисел з оригіналу: {}. Перевірте вручну.\n\n",
+                t.missing_numbers.join(", ")
+            ));
+        }
+        text.push_str(&t.text);
+        std::fs::write(&path, text)?;
+        log.push(format!("{} → {} ({})", d.id, path.display(), t.translator));
+    }
+    Ok(log)
+}
+
+pub fn print_assessment(ui: &Ui, j: &Jurisdiction, a: &Assessment) {
+    println!("== {} ({}) — {} ==", j.name, j.code, j.status);
+    if a.exceedances.is_empty() {
+        println!("Перевищень немає — звичайне перевезення.");
+    }
+    for e in &a.exceedances {
+        let fmt = |v: f64| {
+            if e.is_mass {
+                ui.units.mass(v)
+            } else {
+                ui.units.length(v)
+            }
+        };
+        println!(
+            "  ⚠ {}: {} (допустимо {})",
+            e.parameter,
+            fmt(e.value),
+            fmt(e.limit)
+        );
+    }
+    for d in &a.data_issues {
+        println!("  ! дані: {d}");
+    }
+    println!("{}:", ui.lang.t("permits"));
+    for r in &a.requirements {
+        println!(
+            "  • {}{} — {}",
+            r.rule.title,
+            if r.rule.mandatory {
+                ""
+            } else {
+                " (рекомендовано)"
+            },
+            r.rule.authority
+        );
+    }
+}
+
+pub fn print_route(ui: &Ui, r: &RoutePlan) {
+    println!(
+        "{}: {} ≈ {:.1} год",
+        ui.lang.t("route"),
+        ui.units.distance(r.length_m),
+        r.est_hours
+    );
+    for (i, l) in r.legs.iter().enumerate() {
+        println!(
+            "  {}. {} — {}",
+            i + 1,
+            l.road,
+            ui.units.distance(l.length_m)
+        );
+    }
+    for s in &r.structures {
+        println!("  ▲ {} ({}): {}", s.kind, s.road, s.detail);
+    }
+    for (k, v) in &r.excluded {
+        println!("  ✖ уникнуто: {k} — {v}");
+    }
+    if let Some(d) = r.nearest_explosive_m {
+        println!(
+            "  Найближча відома зона мінної небезпеки: {}",
+            ui.units.distance(d)
+        );
+    }
+    for w in &r.warnings {
+        println!("  ! {w}");
+    }
+}
+
+pub fn print_sim(r: &SimResult) {
+    println!("Навігація без довіри до GPS ({} с руху):", r.duration_s);
+    println!(
+        "  похибка в кінці: злиття датчиків {:.1} м, лише одометрія {:.1} м, найбільша {:.1} м",
+        r.final_error_fused_m, r.final_error_odometry_only_m, r.max_error_fused_m
+    );
+    println!(
+        "  GNSS: прийнято {}, відкинуто/підміна {}, глушіння {}, прийнято підмінених: {}",
+        r.gnss_trusted, r.gnss_rejected_or_spoofed, r.gnss_jammed, r.spoofed_fixes_accepted
+    );
+    for e in &r.events {
+        println!("  · {e}");
+    }
+}
+
+pub fn cmd_assess(ui: &Ui, shipment: &Path, rules: Option<&str>) -> Result<()> {
+    let s = Shipment::load(shipment)?;
+    for j in load_rules(rules.unwrap_or(&s.jurisdiction))? {
+        let a = assess_with_route(&j, &s, None);
+        print_assessment(ui, &j, &a);
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn cmd_route(
+    ui: &Ui,
+    shipment: &Path,
+    roads: &Path,
+    hazards: Option<&Path>,
+    dem: Option<&Path>,
+    from: LatLon,
+    to: LatLon,
+    out: Option<&Path>,
+) -> Result<()> {
+    let s = Shipment::load(shipment)?;
+    let j = load_rules(&s.jurisdiction)?.remove(0);
+    let w = load_world(roads, hazards, dem, from)?;
+    for wmsg in w.hazards.data_warnings(&today()) {
+        println!("! {wmsg}");
+    }
+    let r = plan_route(&w, &s, &j, from, to)?;
+    print_route(ui, &r);
+    if let Some(dir) = out {
+        std::fs::create_dir_all(dir)?;
+        std::fs::write(
+            dir.join("marshrut.geojson"),
+            serde_json::to_string_pretty(&route_geojson(&r))?,
+        )?;
+        std::fs::write(
+            dir.join("skhema_marshrutu.svg"),
+            ot_documents::svg::route_svg(&r, Some(&w.hazards)),
+        )?;
+        println!("Збережено в {}", dir.display());
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn cmd_docs(
+    ui: &Ui,
+    shipment: &Path,
+    roads: &Path,
+    hazards: Option<&Path>,
+    dem: Option<&Path>,
+    from: LatLon,
+    to: LatLon,
+    out: &Path,
+    rules: Option<&str>,
+    translate_to: Option<&str>,
+) -> Result<()> {
+    let s = Shipment::load(shipment)?;
+    let js = load_rules(rules.unwrap_or(&s.jurisdiction))?;
+    let w = load_world(roads, hazards, dem, from)?;
+    let route = plan_route(&w, &s, &js[0], from, to)?;
+    print_route(ui, &route);
+    let today = today();
+    let assessments: Vec<Assessment> = js
+        .iter()
+        .map(|j| assess_with_route(j, &s, Some(&route)))
+        .collect();
+    std::fs::create_dir_all(out)?;
+    let parts: Vec<(&Jurisdiction, &Assessment)> = js.iter().zip(assessments.iter()).collect();
+    let plan = ot_publicist::plan(&parts);
+    std::fs::write(
+        out.join("plan_dozvoliv.md"),
+        plan.to_markdown(&format!("План дозволів і погоджень: {}", s.id)),
+    )?;
+    std::fs::write(
+        out.join("skhema_marshrutu.svg"),
+        ot_documents::svg::route_svg(&route, Some(&w.hazards)),
+    )?;
+    std::fs::write(
+        out.join("marshrut.geojson"),
+        serde_json::to_string_pretty(&route_geojson(&route))?,
+    )?;
+    for (j, a) in &parts {
+        let dir = out.join(j.code.to_lowercase());
+        let docs = build_all(&DocContext {
+            shipment: &s,
+            jurisdiction: j,
+            assessment: a,
+            route: Some(&route),
+            today: &today,
+        });
+        let files = write_docs(&docs, &dir)?;
+        println!("{}: {} файлів у {}", j.code, files.len(), dir.display());
+        if let Some(code) = translate_to.and_then(Lang::parse) {
+            for l in translate_docs(&docs, code, &dir)? {
+                println!("  переклад: {l}");
+            }
+        }
+    }
+    println!("План дозволів: {}", out.join("plan_dozvoliv.md").display());
+    Ok(())
+}
+
+fn parse_path(s: &str) -> Result<Vec<(f64, f64)>> {
+    let v: Vec<f64> = s
+        .split(',')
+        .map(|x| {
+            x.trim()
+                .parse::<f64>()
+                .map_err(|_| Error::invalid("шлях: очікую числа через кому"))
+        })
+        .collect::<Result<_>>()?;
+    if v.len() < 4 || !v.len().is_multiple_of(2) {
+        return Err(Error::invalid("шлях: потрібно щонайменше дві точки x,y"));
+    }
+    Ok(v.chunks(2).map(|c| (c[0], c[1])).collect())
+}
+
+pub fn cmd_terrain(
+    cloud: &Path,
+    image: Option<&Path>,
+    path: Option<&str>,
+    shipment: Option<&Path>,
+) -> Result<()> {
+    let c = PointCloud::load_xyz(cloud)?;
+    let cam = match image {
+        Some(p) => Some(ot_perception::camera::FrameAnalyzer::analyze(
+            &ot_perception::camera::ClassicFrameAnalyzer,
+            &RgbImage::load_ppm(p)?,
+        )?),
+        None => None,
+    };
+    let path = path.map(parse_path).transpose()?;
+    let env = match shipment {
+        Some(p) => Envelope::from_convoy(&Shipment::load(p)?.convoy, 0.1, 0.25),
+        None => Envelope {
+            width_m: 3.0,
+            height_m: 4.0,
+            height_margin_m: 0.1,
+            side_margin_m: 0.25,
+            max_grade_pct: 8.0,
+            max_cross_slope_pct: 5.0,
+        },
+    };
+    let rep = analyze_terrain(&c, path.as_deref().map(|p| (p, &env)), cam)
+        .ok_or_else(|| Error::invalid("порожня хмара точок"))?;
+    println!("Точок: {}", rep.points);
+    for f in &rep.findings {
+        println!("  [{:?}] {}", f.severity, f.text);
+    }
+    Ok(())
+}
+
+pub fn cmd_zir(
+    image: &Path,
+    map_height: Option<f64>,
+    lidar: Option<f64>,
+    convoy: f64,
+    margin: f64,
+) -> Result<()> {
+    let img = RgbImage::load_ppm(image)?;
+    let r = Zir {
+        model: Some(OllamaVision::default()),
+    }
+    .observe(&img)?;
+    println!(
+        "Зір ({}): {}",
+        r.observation.source,
+        serde_json::to_string(&r.observation)?
+    );
+    if let Some(f) = r.fallback_reason {
+        println!("  запасний метод: {f}");
+    }
+    let d = check_clearance(
+        map_height,
+        lidar,
+        r.observation.height_sign_m,
+        convoy,
+        margin,
+    );
+    println!(
+        "Висота під спорудою: {:?} — {} (карта: {}; {})",
+        d.verdict, d.action, d.map_says, d.sensors_say
+    );
+    Ok(())
+}
+
+pub fn pisar_chain(allow_remote: bool, outbox: &Path) -> PisarChain {
+    let mut sources: Vec<Box<dyn SecondOpinion>> = Vec::new();
+    let client = OllamaClient {
+        timeout: Duration::from_secs(120),
+        ..Default::default()
+    };
+    if client.is_running() {
+        let model = std::env::var("OT_TEXT_MODEL").unwrap_or_else(|_| "qwen2.5:3b".into());
+        sources.push(Box::new(ModelPisar {
+            model: OllamaText { client, model },
+            remote: false,
+        }));
+    }
+    if let (Ok(url), Ok(model)) = (
+        std::env::var("OT_OPENAI_URL"),
+        std::env::var("OT_OPENAI_MODEL"),
+    ) {
+        sources.push(Box::new(ModelPisar {
+            model: OpenAiCompatible {
+                base_url: url,
+                model,
+                api_key_env: std::env::var("OT_OPENAI_KEY_ENV").ok(),
+                timeout: Duration::from_secs(120),
+            },
+            remote: true,
+        }));
+    }
+    if let Ok(url) = std::env::var("OT_DANTE_URL") {
+        sources.push(Box::new(DanteBridge { url }));
+    }
+    sources.push(Box::new(OutboxPisar {
+        dir: outbox.to_path_buf(),
+    }));
+    PisarChain {
+        sources,
+        allow_remote,
+    }
+}
+
+pub fn cmd_pisar(question: &str, context: &str, allow_remote: bool, outbox: &Path) -> Result<()> {
+    let ctx = if allow_remote {
+        ot_ai::pisar::redact_coordinates(context)
+    } else {
+        context.to_string()
+    };
+    let (a, log) = pisar_chain(allow_remote, outbox).ask(&Question {
+        topic: "великогабаритне перевезення".into(),
+        context: ctx,
+        ask: question.into(),
+    })?;
+    for l in log {
+        println!("  · {l}");
+    }
+    println!("Писар ({}): {}", a.source, a.text);
+    Ok(())
+}
+
+pub fn cmd_rules(show: Option<&str>) -> Result<()> {
+    match show {
+        None => {
+            println!(
+                "Вбудовані правила: {}",
+                Jurisdiction::builtin_codes().join(", ")
+            );
+            println!("Свої правила: скопіюйте crates/ot-rules/jurisdictions/generic.json і передайте шлях у --rules.");
+        }
+        Some(code) => {
+            let j = Jurisdiction::builtin(code)?;
+            let l = &j.limits;
+            println!("{} ({}) — {}", j.name, j.code, j.status);
+            println!(
+                "  ширина {} м, висота {} м, довжина {} м, маса {} т, вісь {} т",
+                l.width_m, l.height_m, l.length_m, l.gross_mass_t, l.single_axle_t
+            );
+            for r in &j.requirements {
+                println!("  • {} — коли: {}", r.title, r.when.describe());
+            }
+            for s in &j.sources {
+                println!("  джерело: {} — {}", s.title, s.url);
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn cmd_sample(out: &Path) -> Result<()> {
+    std::fs::create_dir_all(out)?;
+    demo_scene(&SceneLayout::default(), 42).save_xyz(&out.join("scene.xyz"))?;
+    std::fs::write(out.join("frame.ppm"), synthetic_frame(320, 240).to_ppm())?;
+    println!(
+        "Записано {} і {}",
+        out.join("scene.xyz").display(),
+        out.join("frame.ppm").display()
+    );
+    Ok(())
+}

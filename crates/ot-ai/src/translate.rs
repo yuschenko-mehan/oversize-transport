@@ -113,19 +113,43 @@ fn numbers(text: &str) -> Vec<String> {
 }
 
 /// Перекладає з позначкою і перевіркою чисел. Якщо основний перекладач недоступний — словник.
-pub fn translate_document(primary: Option<&dyn Translator>, text: &str, from: Lang, to: Lang) -> Translation {
+pub fn translate_document(
+    primary: Option<&dyn Translator>,
+    text: &str,
+    from: Lang,
+    to: Lang,
+) -> Translation {
     let (translator, out) = match primary.map(|t| (t.name(), t.translate(text, from, to))) {
         Some((n, Ok(t))) => (n, t),
         Some((n, Err(e))) => {
             let g = GlossaryTranslator;
-            (format!("{} (основний «{n}» недоступний: {e})", g.name()), g.translate(text, from, to).unwrap_or_else(|_| text.to_string()))
+            (
+                format!("{} (основний «{n}» недоступний: {e})", g.name()),
+                g.translate(text, from, to)
+                    .unwrap_or_else(|_| text.to_string()),
+            )
         }
-        None => (GlossaryTranslator.name(), GlossaryTranslator.translate(text, from, to).unwrap_or_else(|_| text.to_string())),
+        None => (
+            GlossaryTranslator.name(),
+            GlossaryTranslator
+                .translate(text, from, to)
+                .unwrap_or_else(|_| text.to_string()),
+        ),
     };
     let have = numbers(&out);
-    let mut missing: Vec<String> = numbers(text).into_iter().filter(|n| !have.contains(n)).collect();
+    let mut missing: Vec<String> = numbers(text)
+        .into_iter()
+        .filter(|n| !have.contains(n))
+        .collect();
     missing.dedup();
-    Translation { from, to, translator, banner: mt_banner(to).into(), text: out, missing_numbers: missing }
+    Translation {
+        from,
+        to,
+        translator,
+        banner: mt_banner(to).into(),
+        text: out,
+        missing_numbers: missing,
+    }
 }
 
 #[cfg(test)]

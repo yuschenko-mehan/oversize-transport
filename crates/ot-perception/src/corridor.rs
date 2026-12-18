@@ -23,7 +23,14 @@ pub struct Envelope {
 
 impl Envelope {
     pub fn from_convoy(c: &ot_core::Convoy, height_margin_m: f64, side_margin_m: f64) -> Self {
-        Self { width_m: c.width_m, height_m: c.height_m, height_margin_m, side_margin_m, max_grade_pct: 8.0, max_cross_slope_pct: 5.0 }
+        Self {
+            width_m: c.width_m,
+            height_m: c.height_m,
+            height_margin_m,
+            side_margin_m,
+            max_grade_pct: 8.0,
+            max_cross_slope_pct: 5.0,
+        }
     }
 }
 
@@ -55,7 +62,12 @@ fn station_and_offset(path: &[(f64, f64)], p: (f64, f64)) -> (f64, f64) {
         let len = ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt();
         let d = point_segment_distance(p, a, b);
         if d < best.0 {
-            let t = if len > 0.0 { (((p.0 - a.0) * (b.0 - a.0) + (p.1 - a.1) * (b.1 - a.1)) / (len * len)).clamp(0.0, 1.0) } else { 0.0 };
+            let t = if len > 0.0 {
+                (((p.0 - a.0) * (b.0 - a.0) + (p.1 - a.1) * (b.1 - a.1)) / (len * len))
+                    .clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
             let side = ((b.0 - a.0) * (p.1 - a.1) - (b.1 - a.1) * (p.0 - a.0)).signum();
             best = (d, acc + t * len, side * d);
         }
@@ -65,8 +77,16 @@ fn station_and_offset(path: &[(f64, f64)], p: (f64, f64)) -> (f64, f64) {
 }
 
 /// Аналіз коридору: висота над дорогою, вільна ширина, ухили, насипи/окопи на шляху.
-pub fn analyze_corridor(cloud: &PointCloud, gm: &GroundModel, path: &[(f64, f64)], env: &Envelope) -> ClearanceReport {
-    let path_len: f64 = path.windows(2).map(|w| ((w[1].0 - w[0].0).powi(2) + (w[1].1 - w[0].1).powi(2)).sqrt()).sum();
+pub fn analyze_corridor(
+    cloud: &PointCloud,
+    gm: &GroundModel,
+    path: &[(f64, f64)],
+    env: &Envelope,
+) -> ClearanceReport {
+    let path_len: f64 = path
+        .windows(2)
+        .map(|w| ((w[1].0 - w[0].0).powi(2) + (w[1].1 - w[0].1).powi(2)).sqrt())
+        .sum();
     let half = env.width_m / 2.0 + env.side_margin_m;
     let look = half + 3.0;
     let bins = (path_len.ceil() as usize).max(1);
@@ -76,7 +96,9 @@ pub fn analyze_corridor(cloud: &PointCloud, gm: &GroundModel, path: &[(f64, f64)
     let mut issues = Vec::new();
 
     for p in &cloud.points {
-        let Some(h) = gm.above_ground(p.x, p.y, p.z) else { continue };
+        let Some(h) = gm.above_ground(p.x, p.y, p.z) else {
+            continue;
+        };
         let (st, off) = station_and_offset(path, (p.x, p.y));
         if st <= 0.0 || st >= path_len || off.abs() > look {
             continue;
@@ -113,7 +135,11 @@ pub fn analyze_corridor(cloud: &PointCloud, gm: &GroundModel, path: &[(f64, f64)
         }
     }
     // зливаємо послідовні зауваження про ширину в одне
-    issues.dedup_by(|a, b| (a.station_m - b.station_m).abs() < 3.0 && a.description.starts_with("перешкода") && b.description.starts_with("перешкода"));
+    issues.dedup_by(|a, b| {
+        (a.station_m - b.station_m).abs() < 3.0
+            && a.description.starts_with("перешкода")
+            && b.description.starts_with("перешкода")
+    });
 
     let need_h = env.height_m + env.height_margin_m;
     if let Some((h, st)) = min_overhead {
@@ -136,7 +162,13 @@ pub fn analyze_corridor(cloud: &PointCloud, gm: &GroundModel, path: &[(f64, f64)
             if acc + len >= s && len > 0.0 {
                 let t = (s - acc) / len;
                 let d = ((w[1].0 - w[0].0) / len, (w[1].1 - w[0].1) / len);
-                return Some(((w[0].0 + t * (w[1].0 - w[0].0), w[0].1 + t * (w[1].1 - w[0].1)), d));
+                return Some((
+                    (
+                        w[0].0 + t * (w[1].0 - w[0].0),
+                        w[0].1 + t * (w[1].1 - w[0].1),
+                    ),
+                    d,
+                ));
             }
             acc += len;
         }
@@ -150,16 +182,31 @@ pub fn analyze_corridor(cloud: &PointCloud, gm: &GroundModel, path: &[(f64, f64)
                     max_grade = g;
                 }
                 if g > env.max_grade_pct {
-                    issues.push(ClearanceIssue { station_m: s, description: format!("поздовжній ухил {g:.1}% більший за допустимий {:.1}%", env.max_grade_pct) });
+                    issues.push(ClearanceIssue {
+                        station_m: s,
+                        description: format!(
+                            "поздовжній ухил {g:.1}% більший за допустимий {:.1}%",
+                            env.max_grade_pct
+                        ),
+                    });
                 }
             }
             let n = (-d.1, d.0);
             let w = env.width_m / 2.0;
-            if let (Some(zl), Some(zr)) = (gm.ground_at(p0.0 + n.0 * w, p0.1 + n.1 * w), gm.ground_at(p0.0 - n.0 * w, p0.1 - n.1 * w)) {
+            if let (Some(zl), Some(zr)) = (
+                gm.ground_at(p0.0 + n.0 * w, p0.1 + n.1 * w),
+                gm.ground_at(p0.0 - n.0 * w, p0.1 - n.1 * w),
+            ) {
                 let c = ((zl - zr) / env.width_m * 100.0).abs();
                 max_cross = max_cross.max(c);
                 if c > env.max_cross_slope_pct {
-                    issues.push(ClearanceIssue { station_m: s, description: format!("поперечний ухил {c:.1}% — ризик перекидання (допустимо {:.1}%)", env.max_cross_slope_pct) });
+                    issues.push(ClearanceIssue {
+                        station_m: s,
+                        description: format!(
+                            "поперечний ухил {c:.1}% — ризик перекидання (допустимо {:.1}%)",
+                            env.max_cross_slope_pct
+                        ),
+                    });
                 }
             }
         }
@@ -203,7 +250,14 @@ mod tests {
     use crate::synthetic::{demo_scene, SceneLayout};
 
     fn env(height: f64, width: f64) -> Envelope {
-        Envelope { width_m: width, height_m: height, height_margin_m: 0.1, side_margin_m: 0.25, max_grade_pct: 8.0, max_cross_slope_pct: 5.0 }
+        Envelope {
+            width_m: width,
+            height_m: height,
+            height_margin_m: 0.1,
+            side_margin_m: 0.25,
+            max_grade_pct: 8.0,
+            max_cross_slope_pct: 5.0,
+        }
     }
 
     #[test]
@@ -218,7 +272,10 @@ mod tests {
         assert!((oh - l.wire_height).abs() < 0.3, "{oh}");
         let tall = analyze_corridor(&cloud, &gm, &path, &env(4.6, 3.0));
         assert!(!tall.passable);
-        assert!(tall.issues.iter().any(|i| i.description.contains("вільної висоти")));
+        assert!(tall
+            .issues
+            .iter()
+            .any(|i| i.description.contains("вільної висоти")));
     }
 
     #[test]
@@ -227,9 +284,19 @@ mod tests {
         let cloud = demo_scene(&l, 7);
         let gm = GroundModel::estimate(&cloud, GroundParams::default()).unwrap();
         let wide = analyze_corridor(&cloud, &gm, &[(2.0, 0.0), (78.0, 0.0)], &env(3.5, 5.6));
-        assert!(wide.issues.iter().any(|i| i.description.contains("перешкода в габариті")), "{:?}", wide.issues);
+        assert!(
+            wide.issues
+                .iter()
+                .any(|i| i.description.contains("перешкода в габариті")),
+            "{:?}",
+            wide.issues
+        );
         // шлях через насип поза дорогою
         let off = analyze_corridor(&cloud, &gm, &[(20.0, -12.0), (40.0, -12.0)], &env(3.0, 3.0));
-        assert!(off.issues.iter().any(|i| i.description.contains("насип")), "{:?}", off.issues);
+        assert!(
+            off.issues.iter().any(|i| i.description.contains("насип")),
+            "{:?}",
+            off.issues
+        );
     }
 }

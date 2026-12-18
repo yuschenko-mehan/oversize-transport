@@ -3,7 +3,10 @@
 use crate::camera::FrameAnalysis;
 use crate::cloud::PointCloud;
 use crate::corridor::{analyze_corridor, ClearanceReport, Envelope};
-use crate::features::{detect_obstacles, detect_relief_features, Obstacle, ObstacleKind, ReliefFeature, ReliefKind, ReliefParams};
+use crate::features::{
+    detect_obstacles, detect_relief_features, Obstacle, ObstacleKind, ReliefFeature, ReliefKind,
+    ReliefParams,
+};
 use crate::ground::{GroundModel, GroundParams};
 use serde::Serialize;
 
@@ -33,7 +36,11 @@ pub struct TerrainReport {
 pub const MINE_NOTE: &str = "Лідар і камера не виявляють мін. Насипи, окопи, лісосмуги й узбіччя в районах бойових дій вважайте потенційно замінованими.";
 
 /// Повний аналіз: земля → рельєф → перешкоди → коридор (якщо задано шлях) → камера.
-pub fn analyze_terrain(cloud: &PointCloud, path: Option<(&[(f64, f64)], &Envelope)>, camera: Option<FrameAnalysis>) -> Option<TerrainReport> {
+pub fn analyze_terrain(
+    cloud: &PointCloud,
+    path: Option<(&[(f64, f64)], &Envelope)>,
+    camera: Option<FrameAnalysis>,
+) -> Option<TerrainReport> {
     let gm = GroundModel::estimate(cloud, GroundParams::default())?;
     let relief = detect_relief_features(&gm, ReliefParams::default());
     let obstacles = detect_obstacles(cloud, &gm);
@@ -50,30 +57,70 @@ pub fn analyze_terrain(cloud: &PointCloud, path: Option<(&[(f64, f64)], &Envelop
                 r.magnitude_m, r.length_m, r.center.0, r.center.1
             ),
         };
-        findings.push(Finding { severity: Severity::Caution, text });
+        findings.push(Finding {
+            severity: Severity::Caution,
+            text,
+        });
     }
     for o in &obstacles {
         let (sev, text) = match o.kind {
-            ObstacleKind::Forest => (Severity::Info, format!("ліс/лісосмуга: висота до {:.0} м", o.max_height_m)),
-            ObstacleKind::Tree => (Severity::Info, format!("дерево: висота {:.0} м", o.max_height_m)),
-            ObstacleKind::Object => (Severity::Caution, format!("предмет на землі висотою {:.1} м біля ({:.0}; {:.0})", o.max_height_m, o.center.0, o.center.1)),
-            ObstacleKind::Overhead => (Severity::Caution, format!("над землею навислий об'єкт (дріт/гілки/проліт), найнижча точка {:.2} м", o.min_height_m)),
+            ObstacleKind::Forest => (
+                Severity::Info,
+                format!("ліс/лісосмуга: висота до {:.0} м", o.max_height_m),
+            ),
+            ObstacleKind::Tree => (
+                Severity::Info,
+                format!("дерево: висота {:.0} м", o.max_height_m),
+            ),
+            ObstacleKind::Object => (
+                Severity::Caution,
+                format!(
+                    "предмет на землі висотою {:.1} м біля ({:.0}; {:.0})",
+                    o.max_height_m, o.center.0, o.center.1
+                ),
+            ),
+            ObstacleKind::Overhead => (
+                Severity::Caution,
+                format!(
+                    "над землею навислий об'єкт (дріт/гілки/проліт), найнижча точка {:.2} м",
+                    o.min_height_m
+                ),
+            ),
         };
-        findings.push(Finding { severity: sev, text });
+        findings.push(Finding {
+            severity: sev,
+            text,
+        });
     }
     if let Some(c) = &corridor {
         for i in &c.issues {
-            findings.push(Finding { severity: Severity::Stop, text: format!("{:.0} м від початку: {}", i.station_m, i.description) });
+            findings.push(Finding {
+                severity: Severity::Stop,
+                text: format!("{:.0} м від початку: {}", i.station_m, i.description),
+            });
         }
     }
     if let Some(cam) = &camera {
         for n in &cam.notes {
-            findings.push(Finding { severity: Severity::Info, text: format!("камера: {n}") });
+            findings.push(Finding {
+                severity: Severity::Info,
+                text: format!("камера: {n}"),
+            });
         }
     }
     if !relief.is_empty() || obstacles.iter().any(|o| o.kind == ObstacleKind::Forest) {
-        findings.push(Finding { severity: Severity::Caution, text: MINE_NOTE.into() });
+        findings.push(Finding {
+            severity: Severity::Caution,
+            text: MINE_NOTE.into(),
+        });
     }
     findings.sort_by_key(|f| std::cmp::Reverse(f.severity));
-    Some(TerrainReport { points: cloud.len(), relief, obstacles, corridor, camera, findings })
+    Some(TerrainReport {
+        points: cloud.len(),
+        relief,
+        obstacles,
+        corridor,
+        camera,
+        findings,
+    })
 }

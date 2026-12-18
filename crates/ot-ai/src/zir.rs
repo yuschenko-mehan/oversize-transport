@@ -51,15 +51,29 @@ impl<V: VisionModel> Zir<V> {
                     if let Some(v) = extract_json(&text) {
                         if let Ok(mut obs) = serde_json::from_value::<SceneObservation>(v) {
                             obs.source = m.name();
-                            return Ok(ZirResult { observation: obs, fallback_reason: None });
+                            return Ok(ZirResult {
+                                observation: obs,
+                                fallback_reason: None,
+                            });
                         }
                     }
-                    return Ok(ZirResult { observation: classic(img)?, fallback_reason: Some(format!("{} повернула не JSON", m.name())) });
+                    return Ok(ZirResult {
+                        observation: classic(img)?,
+                        fallback_reason: Some(format!("{} повернула не JSON", m.name())),
+                    });
                 }
-                Err(e) => return Ok(ZirResult { observation: classic(img)?, fallback_reason: Some(e.to_string()) }),
+                Err(e) => {
+                    return Ok(ZirResult {
+                        observation: classic(img)?,
+                        fallback_reason: Some(e.to_string()),
+                    })
+                }
             }
         }
-        Ok(ZirResult { observation: classic(img)?, fallback_reason: Some("модель зору не налаштована".into()) })
+        Ok(ZirResult {
+            observation: classic(img)?,
+            fallback_reason: Some("модель зору не налаштована".into()),
+        })
     }
 }
 
@@ -114,10 +128,18 @@ mod tests {
         let r = z.observe(&img).unwrap();
         assert_eq!(r.observation.height_sign_m, Some(4.5));
         assert!(r.fallback_reason.is_none());
-        let r = Zir { model: Some(Offline) }.observe(&img).unwrap();
+        let r = Zir {
+            model: Some(Offline),
+        }
+        .observe(&img)
+        .unwrap();
         assert!(r.fallback_reason.unwrap().contains("Ollama"));
         assert_eq!(r.observation.road_visible, Some(true));
-        let r = Zir { model: Some(FakeVision("не знаю")) }.observe(&img).unwrap();
+        let r = Zir {
+            model: Some(FakeVision("не знаю")),
+        }
+        .observe(&img)
+        .unwrap();
         assert!(r.fallback_reason.is_some());
     }
 }

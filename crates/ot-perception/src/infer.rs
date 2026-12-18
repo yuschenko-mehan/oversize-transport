@@ -64,8 +64,12 @@ impl PointSegmenter for GeometricSegmenter {
             .iter()
             .zip(hags)
             .map(|(p, h)| {
-                let Some(h) = h else { return SemanticLabel::Unknown };
-                let Some((i, j)) = gm.height.index_of(p.x, p.y) else { return SemanticLabel::Unknown };
+                let Some(h) = h else {
+                    return SemanticLabel::Unknown;
+                };
+                let Some((i, j)) = gm.height.index_of(p.x, p.y) else {
+                    return SemanticLabel::Unknown;
+                };
                 if h <= gm.nonground_threshold(p.x, p.y) {
                     SemanticLabel::Ground
                 } else if *lowest.get(i, j) >= 2.0 {
@@ -93,21 +97,34 @@ impl<B: InferenceBackend> PointSegmenter for ModelPointSegmenter<B> {
         format!("модель: {}", self.backend.name())
     }
     fn segment(&self, cloud: &PointCloud, gm: &GroundModel) -> Result<Vec<SemanticLabel>> {
-        let (x0, y0, x1, y1) = cloud.bounds_xy().ok_or_else(|| Error::invalid("порожня хмара"))?;
+        let (x0, y0, x1, y1) = cloud
+            .bounds_xy()
+            .ok_or_else(|| Error::invalid("порожня хмара"))?;
         let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
         let mut input = Vec::with_capacity(cloud.len() * 4);
         for p in &cloud.points {
-            input.extend_from_slice(&[(p.x - cx) as f32, (p.y - cy) as f32, gm.hag(p.x, p.y, p.z).unwrap_or(0.0) as f32, p.intensity / 255.0]);
+            input.extend_from_slice(&[
+                (p.x - cx) as f32,
+                (p.y - cy) as f32,
+                gm.hag(p.x, p.y, p.z).unwrap_or(0.0) as f32,
+                p.intensity / 255.0,
+            ]);
         }
         let out = self.backend.infer(&input, &[cloud.len(), 4])?;
         let k = MODEL_LABELS.len();
         if out.len() != cloud.len() * k {
-            return Err(Error::invalid(format!("модель повернула {} значень замість {}", out.len(), cloud.len() * k)));
+            return Err(Error::invalid(format!(
+                "модель повернула {} значень замість {}",
+                out.len(),
+                cloud.len() * k
+            )));
         }
         Ok(out
             .chunks(k)
             .map(|s| {
-                let best = (0..k).max_by(|&a, &b| s[a].total_cmp(&s[b])).unwrap_or(k - 1);
+                let best = (0..k)
+                    .max_by(|&a, &b| s[a].total_cmp(&s[b]))
+                    .unwrap_or(k - 1);
                 MODEL_LABELS[best]
             })
             .collect())
@@ -130,11 +147,19 @@ pub struct SegmentationOutcome {
 impl<P: PointSegmenter, F: PointSegmenter> SegmenterWithFallback<P, F> {
     pub fn run(&self, cloud: &PointCloud, gm: &GroundModel) -> Result<SegmentationOutcome> {
         match self.primary.segment(cloud, gm) {
-            Ok(labels) => Ok(SegmentationOutcome { labels, used: self.primary.name(), warning: None }),
+            Ok(labels) => Ok(SegmentationOutcome {
+                labels,
+                used: self.primary.name(),
+                warning: None,
+            }),
             Err(e) => Ok(SegmentationOutcome {
                 labels: self.fallback.segment(cloud, gm)?,
                 used: self.fallback.name(),
-                warning: Some(format!("{} не спрацював ({e}), використано {}", self.primary.name(), self.fallback.name())),
+                warning: Some(format!(
+                    "{} не спрацював ({e}), використано {}",
+                    self.primary.name(),
+                    self.fallback.name()
+                )),
             }),
         }
     }
@@ -162,7 +187,9 @@ mod tests {
             "фейкова"
         }
         fn infer(&self, _: &[f32], shape: &[usize]) -> Result<Vec<f32>> {
-            Ok((0..shape[0]).flat_map(|_| [1.0, 0.0, 0.0, 0.0, 0.0, 0.0]).collect())
+            Ok((0..shape[0])
+                .flat_map(|_| [1.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+                .collect())
         }
     }
 
@@ -173,11 +200,19 @@ mod tests {
         let geo = GeometricSegmenter.segment(&cloud, &gm).unwrap();
         assert!(geo.contains(&SemanticLabel::Overhead));
         assert!(geo.contains(&SemanticLabel::Tree));
-        let s = SegmenterWithFallback { primary: ModelPointSegmenter { backend: Broken }, fallback: GeometricSegmenter };
+        let s = SegmenterWithFallback {
+            primary: ModelPointSegmenter { backend: Broken },
+            fallback: GeometricSegmenter,
+        };
         let out = s.run(&cloud, &gm).unwrap();
         assert!(out.warning.is_some());
         assert_eq!(out.labels.len(), cloud.len());
-        let ok = SegmenterWithFallback { primary: ModelPointSegmenter { backend: EverythingGround }, fallback: GeometricSegmenter };
+        let ok = SegmenterWithFallback {
+            primary: ModelPointSegmenter {
+                backend: EverythingGround,
+            },
+            fallback: GeometricSegmenter,
+        };
         let out = ok.run(&cloud, &gm).unwrap();
         assert!(out.warning.is_none() && out.labels.iter().all(|l| *l == SemanticLabel::Ground));
     }

@@ -1,0 +1,316 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "вул. Базова (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "region": "м. Київ",
+    "urban": true,
+    "highway": "primary"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.5,
+      50.4
+     ],
+     [
+      30.48,
+      50.38
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Траса Т-01 (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "region": "Київська",
+    "highway": "trunk"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.48,
+      50.38
+     ],
+     [
+      30.4,
+      50.3
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Траса Т-01 (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "region": "Київська",
+    "highway": "trunk"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.4,
+      50.3
+     ],
+     [
+      30.38,
+      50.27
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Шляхопровід над залізницею (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "region": "Київська",
+    "bridge": "yes",
+    "maxheight": 4.2,
+    "maxweight": 80,
+    "highway": "trunk"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.38,
+      50.27
+     ],
+     [
+      30.372,
+      50.26
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Траса Т-01 (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "region": "Київська",
+    "highway": "trunk"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.372,
+      50.26
+     ],
+     [
+      30.3,
+      50.15
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Траса Т-01 (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "region": "Київська",
+    "highway": "trunk"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.3,
+      50.15
+     ],
+     [
+      30.2,
+      50.0
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Траса Т-01 (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "region": "Київська",
+    "highway": "trunk"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.2,
+      50.0
+     ],
+     [
+      30.11,
+      49.8
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Об'їзна О-02 (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "region": "Київська",
+    "highway": "secondary"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.4,
+      50.3
+     ],
+     [
+      30.55,
+      50.25
+     ],
+     [
+      30.51,
+      50.18
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Міст через річку (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "region": "Київська",
+    "bridge": "yes",
+    "maxweight": 60,
+    "highway": "secondary"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.51,
+      50.18
+     ],
+     [
+      30.505,
+      50.17
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Об'їзна О-02 (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "region": "Київська",
+    "highway": "secondary",
+    "rail_crossing": true,
+    "power_line_height_m": 6.5
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.505,
+      50.17
+     ],
+     [
+      30.45,
+      50.1
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Об'їзна О-02 (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "region": "Київська",
+    "highway": "secondary"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.45,
+      50.1
+     ],
+     [
+      30.2,
+      50.0
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Польова дорога (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "region": "Київська",
+    "highway": "track",
+    "surface": "dirt"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.3,
+      50.15
+     ],
+     [
+      30.08,
+      49.95
+     ],
+     [
+      30.11,
+      49.8
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Обхідна О-03 (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "region": "Київська",
+    "highway": "secondary"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.2,
+      50.0
+     ],
+     [
+      30.33,
+      49.92
+     ],
+     [
+      30.25,
+      49.86
+     ],
+     [
+      30.11,
+      49.8
+     ]
+    ]
+   }
+  }
+ ]
+}

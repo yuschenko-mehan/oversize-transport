@@ -47,16 +47,29 @@ fn transpose(a: &M3) -> M3 {
 }
 
 fn inv3(m: &M3) -> Option<M3> {
-    let det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+    let det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+        - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
         + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
     if det.abs() < 1e-12 {
         return None;
     }
     let d = 1.0 / det;
     Some([
-        [(m[1][1] * m[2][2] - m[1][2] * m[2][1]) * d, (m[0][2] * m[2][1] - m[0][1] * m[2][2]) * d, (m[0][1] * m[1][2] - m[0][2] * m[1][1]) * d],
-        [(m[1][2] * m[2][0] - m[1][0] * m[2][2]) * d, (m[0][0] * m[2][2] - m[0][2] * m[2][0]) * d, (m[0][2] * m[1][0] - m[0][0] * m[1][2]) * d],
-        [(m[1][0] * m[2][1] - m[1][1] * m[2][0]) * d, (m[0][1] * m[2][0] - m[0][0] * m[2][1]) * d, (m[0][0] * m[1][1] - m[0][1] * m[1][0]) * d],
+        [
+            (m[1][1] * m[2][2] - m[1][2] * m[2][1]) * d,
+            (m[0][2] * m[2][1] - m[0][1] * m[2][2]) * d,
+            (m[0][1] * m[1][2] - m[0][2] * m[1][1]) * d,
+        ],
+        [
+            (m[1][2] * m[2][0] - m[1][0] * m[2][2]) * d,
+            (m[0][0] * m[2][2] - m[0][2] * m[2][0]) * d,
+            (m[0][2] * m[1][0] - m[0][0] * m[1][2]) * d,
+        ],
+        [
+            (m[1][0] * m[2][1] - m[1][1] * m[2][0]) * d,
+            (m[0][1] * m[2][0] - m[0][0] * m[2][1]) * d,
+            (m[0][0] * m[1][1] - m[0][1] * m[1][0]) * d,
+        ],
     ])
 }
 
@@ -73,7 +86,11 @@ impl Ekf {
     pub fn new(pose: Pose2, sigma_xy: f64, sigma_theta: f64) -> Self {
         Self {
             pose,
-            cov: [[sigma_xy * sigma_xy, 0.0, 0.0], [0.0, sigma_xy * sigma_xy, 0.0], [0.0, 0.0, sigma_theta * sigma_theta]],
+            cov: [
+                [sigma_xy * sigma_xy, 0.0, 0.0],
+                [0.0, sigma_xy * sigma_xy, 0.0],
+                [0.0, 0.0, sigma_theta * sigma_theta],
+            ],
             odo_noise_frac: 0.02,
             gyro_noise: 0.004,
         }
@@ -86,12 +103,20 @@ impl Ekf {
         self.pose.x += d * (th + w * dt / 2.0).cos();
         self.pose.y += d * (th + w * dt / 2.0).sin();
         self.pose.theta = wrap_angle(th + w * dt);
-        let f: M3 = [[1.0, 0.0, -d * th.sin()], [0.0, 1.0, d * th.cos()], [0.0, 0.0, 1.0]];
+        let f: M3 = [
+            [1.0, 0.0, -d * th.sin()],
+            [0.0, 1.0, d * th.cos()],
+            [0.0, 0.0, 1.0],
+        ];
         let sd = (self.odo_noise_frac * d.abs()).max(0.01);
         let sw = self.gyro_noise * dt.sqrt() + 0.0005 * (w * dt).abs();
         let (c, s) = (th.cos(), th.sin());
         // шум уздовж руху більший за поперечний
-        let q: M3 = [[sd * sd * c * c + 1e-4, sd * sd * c * s, 0.0], [sd * sd * c * s, sd * sd * s * s + 1e-4, 0.0], [0.0, 0.0, sw * sw]];
+        let q: M3 = [
+            [sd * sd * c * c + 1e-4, sd * sd * c * s, 0.0],
+            [sd * sd * c * s, sd * sd * s * s + 1e-4, 0.0],
+            [0.0, 0.0, sw * sw],
+        ];
         let fp = mul(&f, &self.cov);
         let mut p = mul(&fp, &transpose(&f));
         for (i, row) in p.iter_mut().enumerate() {
@@ -127,7 +152,11 @@ impl Ekf {
     pub fn update_pose(&mut self, z: Pose2, r_xy: f64, r_theta: f64) {
         let h: M3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
         let rr: M3 = [[r_xy, 0.0, 0.0], [0.0, r_xy, 0.0], [0.0, 0.0, r_theta]];
-        let innov = [z.x - self.pose.x, z.y - self.pose.y, wrap_angle(z.theta - self.pose.theta)];
+        let innov = [
+            z.x - self.pose.x,
+            z.y - self.pose.y,
+            wrap_angle(z.theta - self.pose.theta),
+        ];
         self.apply_update(&h, &rr, innov);
     }
 
@@ -141,7 +170,9 @@ impl Ekf {
         }
         let Some(si) = inv3(&s) else { return };
         let k = mul(&mul(&self.cov, &ht), &si);
-        let dx: Vec<f64> = (0..3).map(|i| (0..3).map(|j| k[i][j] * innov[j]).sum()).collect();
+        let dx: Vec<f64> = (0..3)
+            .map(|i| (0..3).map(|j| k[i][j] * innov[j]).sum())
+            .collect();
         self.pose.x += dx[0];
         self.pose.y += dx[1];
         self.pose.theta = wrap_angle(self.pose.theta + dx[2]);
@@ -186,6 +217,10 @@ mod tests {
             f.predict(std::f64::consts::PI / 2.0, std::f64::consts::PI / 20.0, 0.1);
         }
         // чверть кола радіусом 10 м
-        assert!((f.pose.x - 10.0).abs() < 0.1 && (f.pose.y - 10.0).abs() < 0.1, "{:?}", f.pose);
+        assert!(
+            (f.pose.x - 10.0).abs() < 0.1 && (f.pose.y - 10.0).abs() < 0.1,
+            "{:?}",
+            f.pose
+        );
     }
 }

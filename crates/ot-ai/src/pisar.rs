@@ -31,7 +31,10 @@ pub const PISAR_SYSTEM: &str = "Ти досвідчений логіст вел�
 Якщо не впевнений — так і скажи. Не роби висновків про безпечність щодо мін: це вирішують лише офіційні служби.";
 
 fn render(q: &Question) -> String {
-    format!("Тема: {}\n\nКонтекст:\n{}\n\nПитання: {}", q.topic, q.context, q.ask)
+    format!(
+        "Тема: {}\n\nКонтекст:\n{}\n\nПитання: {}",
+        q.topic, q.context, q.ask
+    )
 }
 
 /// Будь-яка текстова модель (локальна Ollama чи сумісний з OpenAI сервіс).
@@ -48,7 +51,11 @@ impl<M: TextModel> SecondOpinion for ModelPisar<M> {
         self.remote
     }
     fn ask(&self, q: &Question) -> Result<Answer> {
-        Ok(Answer { source: self.model.name(), text: self.model.complete(PISAR_SYSTEM, &render(q))?, pending: false })
+        Ok(Answer {
+            source: self.model.name(),
+            text: self.model.complete(PISAR_SYSTEM, &render(q))?,
+            pending: false,
+        })
     }
 }
 
@@ -66,14 +73,27 @@ impl SecondOpinion for DanteBridge {
         true
     }
     fn ask(&self, q: &Question) -> Result<Answer> {
-        let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(std::time::Duration::from_secs(180))).build().into();
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(std::time::Duration::from_secs(180)))
+            .build()
+            .into();
         let mut r = agent
             .post(&self.url)
             .send_json(serde_json::json!({"prompt": format!("{PISAR_SYSTEM}\n\n{}", render(q))}))
             .map_err(|e| Error::Unavailable(format!("міст DANTE недоступний: {e}")))?;
-        let v: serde_json::Value = r.body_mut().read_json().map_err(|e| Error::Unavailable(e.to_string()))?;
-        let text = v.get("text").and_then(|t| t.as_str()).ok_or_else(|| Error::Unavailable("міст DANTE: немає поля text".into()))?;
-        Ok(Answer { source: self.name(), text: text.to_string(), pending: false })
+        let v: serde_json::Value = r
+            .body_mut()
+            .read_json()
+            .map_err(|e| Error::Unavailable(e.to_string()))?;
+        let text = v
+            .get("text")
+            .and_then(|t| t.as_str())
+            .ok_or_else(|| Error::Unavailable("міст DANTE: немає поля text".into()))?;
+        Ok(Answer {
+            source: self.name(),
+            text: text.to_string(),
+            pending: false,
+        })
     }
 }
 
@@ -93,8 +113,18 @@ impl SecondOpinion for OutboxPisar {
         std::fs::create_dir_all(&self.dir)?;
         let n = std::fs::read_dir(&self.dir)?.count() + 1;
         let path = self.dir.join(format!("pisar-{n:03}.md"));
-        std::fs::write(&path, format!("# Питання для другої думки\n\n_Системна роль:_ {PISAR_SYSTEM}\n\n{}\n", render(q)))?;
-        Ok(Answer { source: self.name(), text: format!("питання збережено у {}", path.display()), pending: true })
+        std::fs::write(
+            &path,
+            format!(
+                "# Питання для другої думки\n\n_Системна роль:_ {PISAR_SYSTEM}\n\n{}\n",
+                render(q)
+            ),
+        )?;
+        Ok(Answer {
+            source: self.name(),
+            text: format!("питання збережено у {}", path.display()),
+            pending: true,
+        })
     }
 }
 
@@ -110,7 +140,10 @@ impl PisarChain {
         let mut log = Vec::new();
         for s in &self.sources {
             if s.leaves_device() && !self.allow_remote {
-                log.push(format!("{}: пропущено (передача даних назовні вимкнена)", s.name()));
+                log.push(format!(
+                    "{}: пропущено (передача даних назовні вимкнена)",
+                    s.name()
+                ));
                 continue;
             }
             match s.ask(q) {
@@ -118,7 +151,10 @@ impl PisarChain {
                 Err(e) => log.push(format!("{}: {e}", s.name())),
             }
         }
-        Err(Error::Unavailable(format!("жодне джерело не відповіло: {}", log.join("; "))))
+        Err(Error::Unavailable(format!(
+            "жодне джерело не відповіло: {}",
+            log.join("; ")
+        )))
     }
 }
 
@@ -180,13 +216,30 @@ mod tests {
     }
 
     fn q() -> Question {
-        Question { topic: "міст".into(), context: "висота 4.5 м".into(), ask: "чи проїде 4.3 м?".into() }
+        Question {
+            topic: "міст".into(),
+            context: "висота 4.5 м".into(),
+            ask: "чи проїде 4.3 м?".into(),
+        }
     }
 
     #[test]
     fn chain_skips_remote_and_falls_back() {
         let chain = PisarChain {
-            sources: vec![Box::new(ModelPisar { model: Echo, remote: true }), Box::new(ModelPisar { model: Down, remote: false }), Box::new(ModelPisar { model: Echo, remote: false })],
+            sources: vec![
+                Box::new(ModelPisar {
+                    model: Echo,
+                    remote: true,
+                }),
+                Box::new(ModelPisar {
+                    model: Down,
+                    remote: false,
+                }),
+                Box::new(ModelPisar {
+                    model: Echo,
+                    remote: false,
+                }),
+            ],
             allow_remote: false,
         };
         let (a, log) = chain.ask(&q()).unwrap();
@@ -206,6 +259,9 @@ mod tests {
 
     #[test]
     fn redacts() {
-        assert_eq!(redact_coordinates("точка 50.4501, 30.5234; висота 4.5 м"), "точка 50.4x, 30.5x; висота 4.5 м");
+        assert_eq!(
+            redact_coordinates("точка 50.4501, 30.5234; висота 4.5 м"),
+            "точка 50.4x, 30.5x; висота 4.5 м"
+        );
     }
 }

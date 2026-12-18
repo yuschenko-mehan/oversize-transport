@@ -154,7 +154,10 @@ impl Jurisdiction {
             ("single_axle_t", l.single_axle_t),
         ] {
             if !(v.is_finite() && v > 0.0) {
-                return Err(Error::invalid(format!("{}: ліміт {n} має бути додатним", self.code)));
+                return Err(Error::invalid(format!(
+                    "{}: ліміт {n} має бути додатним",
+                    self.code
+                )));
             }
         }
         for r in &self.requirements {

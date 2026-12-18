@@ -44,7 +44,11 @@ pub struct PermitPlan {
 fn stage(k: &RequirementKind) -> u8 {
     match k {
         RequirementKind::Safety => 0,
-        RequirementKind::RouteApproval | RequirementKind::LocalApproval | RequirementKind::UtilitiesApproval | RequirementKind::RailwayApproval | RequirementKind::StructureSurvey => 1,
+        RequirementKind::RouteApproval
+        | RequirementKind::LocalApproval
+        | RequirementKind::UtilitiesApproval
+        | RequirementKind::RailwayApproval
+        | RequirementKind::StructureSurvey => 1,
         RequirementKind::Permit => 2,
         RequirementKind::PoliceEscort | RequirementKind::CoverVehicle => 3,
         RequirementKind::Marking | RequirementKind::Notice | RequirementKind::Other => 4,
@@ -59,7 +63,10 @@ pub fn plan(parts: &[(&Jurisdiction, &Assessment)]) -> PermitPlan {
     for (j, a) in parts {
         notes.push(format!("{} ({}): {}", j.name, j.code, j.status));
         for e in &a.exceedances {
-            exceedances.push(format!("{}: {} {:.2} при допустимих {:.2}", j.code, e.parameter, e.value, e.limit));
+            exceedances.push(format!(
+                "{}: {} {:.2} при допустимих {:.2}",
+                j.code, e.parameter, e.value, e.limit
+            ));
         }
         for t in &a.requirements {
             let r = &t.rule;
@@ -81,7 +88,11 @@ pub fn plan(parts: &[(&Jurisdiction, &Assessment)]) -> PermitPlan {
                     .sources
                     .iter()
                     .filter_map(|s| j.source(s))
-                    .map(|s| SourceRef { title: s.title.clone(), url: s.url.clone(), checked: s.checked.clone() })
+                    .map(|s| SourceRef {
+                        title: s.title.clone(),
+                        url: s.url.clone(),
+                        checked: s.checked.clone(),
+                    })
                     .collect(),
             });
         }
@@ -91,7 +102,10 @@ pub fn plan(parts: &[(&Jurisdiction, &Assessment)]) -> PermitPlan {
     let mut earliest = 0;
     for (j, _) in parts {
         let mut by_stage = [0u32; 5];
-        for i in items.iter().filter(|i| i.jurisdiction == j.code && i.mandatory) {
+        for i in items
+            .iter()
+            .filter(|i| i.jurisdiction == j.code && i.mandatory)
+        {
             let s = stage(&i.kind) as usize;
             by_stage[s] = by_stage[s].max(i.lead_time_days);
         }
@@ -101,11 +115,25 @@ pub fn plan(parts: &[(&Jurisdiction, &Assessment)]) -> PermitPlan {
     let mut idx: Vec<usize> = (0..items.len()).filter(|&i| items[i].mandatory).collect();
     idx.sort_by_key(|&i| {
         let it = &items[i];
-        let safety_first = if it.kind == RequirementKind::Safety { 0 } else { 1 };
-        (safety_first, std::cmp::Reverse(it.lead_time_days), stage(&it.kind))
+        let safety_first = if it.kind == RequirementKind::Safety {
+            0
+        } else {
+            1
+        };
+        (
+            safety_first,
+            std::cmp::Reverse(it.lead_time_days),
+            stage(&it.kind),
+        )
     });
     let top3 = idx.into_iter().take(3).collect();
-    PermitPlan { items, top3, earliest_start_working_days: earliest, status_notes: notes, exceedances }
+    PermitPlan {
+        items,
+        top3,
+        earliest_start_working_days: earliest,
+        status_notes: notes,
+        exceedances,
+    }
 }
 
 impl PermitPlan {
@@ -126,24 +154,48 @@ impl PermitPlan {
         s.push_str("## Топ-3\n\n");
         for (n, &i) in self.top3.iter().enumerate() {
             let it = &self.items[i];
-            s.push_str(&format!("{}. **{}** ({}) — {}\n", n + 1, it.what, it.jurisdiction, it.next_step));
+            s.push_str(&format!(
+                "{}. **{}** ({}) — {}\n",
+                n + 1,
+                it.what,
+                it.jurisdiction,
+                it.next_step
+            ));
         }
         s.push_str("\n## Усі кроки\n\n");
         for (n, it) in self.items.iter().enumerate() {
-            s.push_str(&format!("### {}. {} {}\n\n", n + 1, it.what, if it.mandatory { "" } else { "(рекомендовано)" }));
-            s.push_str(&format!("- **Куди:** {} — {}\n", it.authority, it.where_to_apply));
+            s.push_str(&format!(
+                "### {}. {} {}\n\n",
+                n + 1,
+                it.what,
+                if it.mandatory {
+                    ""
+                } else {
+                    "(рекомендовано)"
+                }
+            ));
+            s.push_str(&format!(
+                "- **Куди:** {} — {}\n",
+                it.authority, it.where_to_apply
+            ));
             s.push_str(&format!("- **Що:** {}\n", it.what));
             s.push_str(&format!("- **Чому саме там:** {}\n", it.why_there));
             s.push_str(&format!("- **Коли потрібно:** {}\n", it.because));
             if it.lead_time_days > 0 {
-                s.push_str(&format!("- **Строк:** подати щонайменше за {} дн.\n", it.lead_time_days));
+                s.push_str(&format!(
+                    "- **Строк:** подати щонайменше за {} дн.\n",
+                    it.lead_time_days
+                ));
             }
             if !it.risks.is_empty() {
                 s.push_str(&format!("- **Ризики:** {}\n", it.risks.join("; ")));
             }
             s.push_str(&format!("- **Наступний крок:** {}\n", it.next_step));
             for src in &it.sources {
-                s.push_str(&format!("- Джерело: [{}]({}) (перевірено {})\n", src.title, src.url, src.checked));
+                s.push_str(&format!(
+                    "- Джерело: [{}]({}) (перевірено {})\n",
+                    src.title, src.url, src.checked
+                ));
             }
             s.push('\n');
         }
@@ -171,7 +223,14 @@ mod tests {
             width_m: 3.9,
             height_m: 4.3,
             gross_mass_t: 48.0,
-            axles: (0..6).map(|i| Axle { spacing_m: if i == 0 { 0.0 } else { 1.4 }, load_t: 8.0, wheels: 4, driving: i < 3 }).collect(),
+            axles: (0..6)
+                .map(|i| Axle {
+                    spacing_m: if i == 0 { 0.0 } else { 1.4 },
+                    load_t: 8.0,
+                    wheels: 4,
+                    driving: i < 3,
+                })
+                .collect(),
             front_overhang_m: 0.0,
             rear_overhang_m: 0.0,
             min_turn_radius_m: 12.0,
@@ -183,11 +242,18 @@ mod tests {
     fn plan_ua_and_pl() {
         let ua = Jurisdiction::builtin("UA").unwrap();
         let pl = Jurisdiction::builtin("PL").unwrap();
-        let facts = Facts::default().with_route(&RouteFacts { regions: vec!["Київська".into(), "Львівська".into()], near_mine_zone: true, ..Default::default() });
+        let facts = Facts::default().with_route(&RouteFacts {
+            regions: vec!["Київська".into(), "Львівська".into()],
+            near_mine_zone: true,
+            ..Default::default()
+        });
         let a_ua = assess(&ua, &wide(), facts.clone());
         let a_pl = assess(&pl, &wide(), facts);
         let p = plan(&[(&ua, &a_ua), (&pl, &a_pl)]);
-        assert!(p.items.iter().any(|i| i.jurisdiction == "PL" && i.id == "pl_permit"));
+        assert!(p
+            .items
+            .iter()
+            .any(|i| i.jurisdiction == "PL" && i.id == "pl_permit"));
         assert_eq!(p.items[p.top3[0]].kind, RequirementKind::Safety);
         assert_eq!(p.top3.len(), 3);
         // погодження маршруту раніше за дозвіл поліції

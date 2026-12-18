@@ -30,25 +30,43 @@ pub struct RoadAttrs {
 impl RoadAttrs {
     /// Розбір властивостей: свої ключі або ключі OpenStreetMap.
     pub fn from_feature(f: &Feature) -> Self {
-        let class = f.str_prop(&["class", "highway"]).unwrap_or_else(|| "road".into());
-        let surface = f.str_prop(&["surface"]).unwrap_or_default().to_ascii_lowercase();
+        let class = f
+            .str_prop(&["class", "highway"])
+            .unwrap_or_else(|| "road".into());
+        let surface = f
+            .str_prop(&["surface"])
+            .unwrap_or_default()
+            .to_ascii_lowercase();
         let unpaved = matches!(
             surface.as_str(),
-            "unpaved" | "dirt" | "ground" | "gravel" | "sand" | "grass" | "earth" | "mud" | "compacted" | "fine_gravel"
+            "unpaved"
+                | "dirt"
+                | "ground"
+                | "gravel"
+                | "sand"
+                | "grass"
+                | "earth"
+                | "mud"
+                | "compacted"
+                | "fine_gravel"
         ) || matches!(class.as_str(), "track" | "path");
         Self {
-            name: f.str_prop(&["name", "name:uk", "ref"]).unwrap_or_else(|| "без назви".into()),
+            name: f
+                .str_prop(&["name", "name:uk", "ref"])
+                .unwrap_or_else(|| "без назви".into()),
             max_height_m: f.num_prop(&["max_height_m", "maxheight", "maxheight:physical"]),
             max_width_m: f.num_prop(&["max_width_m", "maxwidth", "maxwidth:physical"]),
             max_weight_t: f.num_prop(&["max_weight_t", "maxweight"]),
             max_axle_t: f.num_prop(&["max_axle_t", "maxaxleload"]),
             bridge: f.bool_prop(&["bridge"]),
             tunnel: f.bool_prop(&["tunnel"]),
-            rail_crossing: f.bool_prop(&["rail_crossing"]) || f.str_prop(&["railway"]).as_deref() == Some("level_crossing"),
+            rail_crossing: f.bool_prop(&["rail_crossing"])
+                || f.str_prop(&["railway"]).as_deref() == Some("level_crossing"),
             power_line_height_m: f.num_prop(&["power_line_height_m"]),
             paved: !unpaved,
             oneway: f.bool_prop(&["oneway"]),
-            urban: f.bool_prop(&["urban"]) || matches!(class.as_str(), "residential" | "living_street"),
+            urban: f.bool_prop(&["urban"])
+                || matches!(class.as_str(), "residential" | "living_street"),
             region: f.str_prop(&["region", "oblast"]),
             class,
             source: f.str_prop(&["source"]).unwrap_or_else(|| "невідомо".into()),
@@ -136,7 +154,13 @@ impl RoadNetwork {
 
     fn add_edge(&mut self, from: usize, to: usize, geometry: Vec<LatLon>, attrs: RoadAttrs) {
         let length_m = polyline_length_m(&geometry);
-        self.edges.push(Edge { from, to, geometry, length_m, attrs });
+        self.edges.push(Edge {
+            from,
+            to,
+            geometry,
+            length_m,
+            attrs,
+        });
         self.out[from].push(self.edges.len() - 1);
     }
 
@@ -147,7 +171,11 @@ impl RoadNetwork {
 
     /// Найближчий вузол і відстань до нього.
     pub fn nearest_node(&self, p: &LatLon) -> Option<(usize, f64)> {
-        self.nodes.iter().enumerate().map(|(i, n)| (i, n.haversine_m(p))).min_by(|a, b| a.1.total_cmp(&b.1))
+        self.nodes
+            .iter()
+            .enumerate()
+            .map(|(i, n)| (i, n.haversine_m(p)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
     }
 }
 

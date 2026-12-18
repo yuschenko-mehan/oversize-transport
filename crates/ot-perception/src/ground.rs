@@ -24,7 +24,11 @@ pub struct GroundParams {
 
 impl Default for GroundParams {
     fn default() -> Self {
-        Self { cell_m: 1.0, max_slope_deg: 45.0, step_tolerance_m: 0.15 }
+        Self {
+            cell_m: 1.0,
+            max_slope_deg: 45.0,
+            step_tolerance_m: 0.15,
+        }
     }
 }
 
@@ -46,8 +50,13 @@ impl GroundModel {
             let snapshot = min_z.clone();
             for j in 0..ny {
                 for i in 0..nx {
-                    let Some(z) = *snapshot.get(i, j) else { continue };
-                    let mut ns: Vec<f64> = snapshot.neighbors(i, j, 1).filter_map(|(a, b)| *snapshot.get(a, b)).collect();
+                    let Some(z) = *snapshot.get(i, j) else {
+                        continue;
+                    };
+                    let mut ns: Vec<f64> = snapshot
+                        .neighbors(i, j, 1)
+                        .filter_map(|(a, b)| *snapshot.get(a, b))
+                        .collect();
                     if ns.len() < 2 {
                         continue;
                     }
@@ -77,7 +86,10 @@ impl GroundModel {
                     if snapshot.get(i, j).is_some() {
                         continue;
                     }
-                    let ns: Vec<f64> = snapshot.neighbors(i, j, 1).filter_map(|(a, b)| *snapshot.get(a, b)).collect();
+                    let ns: Vec<f64> = snapshot
+                        .neighbors(i, j, 1)
+                        .filter_map(|(a, b)| *snapshot.get(a, b))
+                        .collect();
                     if ns.is_empty() {
                         missing += 1;
                     } else {
@@ -89,12 +101,26 @@ impl GroundModel {
                 break;
             }
         }
-        let height = Grid { x0, y0, cell: p.cell_m, nx, ny, data: h.data.iter().map(|v| v.unwrap_or(0.0)).collect() };
-        let mut gm = Self { height, measured, local_max_slope: Grid::new(x0, y0, p.cell_m, nx, ny, 0.0) };
+        let height = Grid {
+            x0,
+            y0,
+            cell: p.cell_m,
+            nx,
+            ny,
+            data: h.data.iter().map(|v| v.unwrap_or(0.0)).collect(),
+        };
+        let mut gm = Self {
+            height,
+            measured,
+            local_max_slope: Grid::new(x0, y0, p.cell_m, nx, ny, 0.0),
+        };
         let slope = gm.slope_deg();
         for j in 0..ny {
             for i in 0..nx {
-                let m = slope.neighbors(i, j, 1).map(|(a, b)| *slope.get(a, b)).fold(*slope.get(i, j), f64::max);
+                let m = slope
+                    .neighbors(i, j, 1)
+                    .map(|(a, b)| *slope.get(a, b))
+                    .fold(*slope.get(i, j), f64::max);
                 *gm.local_max_slope.get_mut(i, j) = m;
             }
         }
@@ -104,7 +130,12 @@ impl GroundModel {
     /// Поріг висоти над землею, вище якого точка вважається не землею.
     /// На крутих схилах поріг більший, щоб край рову чи насипу не ставав «предметом».
     pub fn nonground_threshold(&self, x: f64, y: f64) -> f64 {
-        let s = self.local_max_slope.at(x, y).copied().unwrap_or(0.0).min(60.0);
+        let s = self
+            .local_max_slope
+            .at(x, y)
+            .copied()
+            .unwrap_or(0.0)
+            .min(60.0);
         (0.3 + self.height.cell * s.to_radians().tan()).min(1.8)
     }
 
@@ -148,8 +179,16 @@ impl GroundModel {
                 let ir = (i + 1).min(g.nx - 1);
                 let jd = j.saturating_sub(1);
                 let ju = (j + 1).min(g.ny - 1);
-                let dx = if ir > il { (g.get(ir, j) - g.get(il, j)) / ((ir - il) as f64 * g.cell) } else { 0.0 };
-                let dy = if ju > jd { (g.get(i, ju) - g.get(i, jd)) / ((ju - jd) as f64 * g.cell) } else { 0.0 };
+                let dx = if ir > il {
+                    (g.get(ir, j) - g.get(il, j)) / ((ir - il) as f64 * g.cell)
+                } else {
+                    0.0
+                };
+                let dy = if ju > jd {
+                    (g.get(i, ju) - g.get(i, jd)) / ((ju - jd) as f64 * g.cell)
+                } else {
+                    0.0
+                };
                 *out.get_mut(i, j) = (dx * dx + dy * dy).sqrt().atan().to_degrees();
             }
         }
@@ -171,10 +210,16 @@ mod tests {
                 // ящик 2x2 м висотою 1.6 м без точок землі під ним
                 let in_box = (8.0..10.0).contains(&x) && (8.0..10.0).contains(&y);
                 let z = if in_box { 1.6 } else { 0.1 * x / 20.0 };
-                pts.push(Point { x, y, z, intensity: 0.0 });
+                pts.push(Point {
+                    x,
+                    y,
+                    z,
+                    intensity: 0.0,
+                });
             }
         }
-        let gm = GroundModel::estimate(&PointCloud { points: pts }, GroundParams::default()).unwrap();
+        let gm =
+            GroundModel::estimate(&PointCloud { points: pts }, GroundParams::default()).unwrap();
         let g = gm.ground_at(9.0, 9.0).unwrap();
         assert!(g < 0.3, "ящик потрапив у землю: {g}");
         assert!((gm.hag(9.0, 9.0, 1.6).unwrap() - 1.55).abs() < 0.2);

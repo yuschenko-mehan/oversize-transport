@@ -19,19 +19,38 @@ impl TextModel for OpenAiCompatible {
         format!("{} ({})", self.model, self.base_url)
     }
     fn complete(&self, system: &str, prompt: &str) -> Result<String> {
-        let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(self.timeout)).http_status_as_error(false).build().into();
-        let mut req = agent.post(format!("{}/chat/completions", self.base_url.trim_end_matches('/')));
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(self.timeout))
+            .http_status_as_error(false)
+            .build()
+            .into();
+        let mut req = agent.post(format!(
+            "{}/chat/completions",
+            self.base_url.trim_end_matches('/')
+        ));
         if let Some(env) = &self.api_key_env {
-            let key = std::env::var(env).map_err(|_| Error::Unavailable(format!("змінна {env} з ключем не задана")))?;
+            let key = std::env::var(env)
+                .map_err(|_| Error::Unavailable(format!("змінна {env} з ключем не задана")))?;
             req = req.header("Authorization", &format!("Bearer {key}"));
         }
         let body = json!({"model": self.model, "temperature": 0.2, "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]});
-        let mut resp = req.send_json(&body).map_err(|e| Error::Unavailable(format!("{}: {e}", self.base_url)))?;
+        let mut resp = req
+            .send_json(&body)
+            .map_err(|e| Error::Unavailable(format!("{}: {e}", self.base_url)))?;
         let status = resp.status();
-        let v: Value = resp.body_mut().read_json().map_err(|e| Error::Unavailable(format!("погана відповідь: {e}")))?;
+        let v: Value = resp
+            .body_mut()
+            .read_json()
+            .map_err(|e| Error::Unavailable(format!("погана відповідь: {e}")))?;
         if !status.is_success() {
-            return Err(Error::Unavailable(format!("{}: HTTP {status}", self.base_url)));
+            return Err(Error::Unavailable(format!(
+                "{}: HTTP {status}",
+                self.base_url
+            )));
         }
-        v["choices"][0]["message"]["content"].as_str().map(String::from).ok_or_else(|| Error::Unavailable("порожня відповідь".into()))
+        v["choices"][0]["message"]["content"]
+            .as_str()
+            .map(String::from)
+            .ok_or_else(|| Error::Unavailable("порожня відповідь".into()))
     }
 }

@@ -58,7 +58,12 @@ pub struct ReliefParams {
 
 impl Default for ReliefParams {
     fn default() -> Self {
-        Self { smooth_radius_cells: 8, min_magnitude_m: 0.7, min_length_m: 6.0, min_aspect: 2.0 }
+        Self {
+            smooth_radius_cells: 8,
+            min_magnitude_m: 0.7,
+            min_length_m: 6.0,
+            min_aspect: 2.0,
+        }
     }
 }
 
@@ -84,7 +89,11 @@ pub fn detect_relief_features(gm: &GroundModel, p: ReliefParams) -> Vec<ReliefFe
     }
     let mut out = Vec::new();
     for (kind, sign) in [(ReliefKind::Embankment, 1.0), (ReliefKind::Trench, -1.0)] {
-        let thr = if kind == ReliefKind::Trench { p.min_magnitude_m * 0.8 } else { p.min_magnitude_m };
+        let thr = if kind == ReliefKind::Trench {
+            p.min_magnitude_m * 0.8
+        } else {
+            p.min_magnitude_m
+        };
         let mask = Grid {
             x0: g.x0,
             y0: g.y0,
@@ -101,10 +110,24 @@ pub fn detect_relief_features(gm: &GroundModel, p: ReliefParams) -> Vec<ReliefFe
             if len < p.min_length_m || len / wid < p.min_aspect {
                 continue;
             }
-            let magnitude = comp.iter().map(|&(i, j)| relief.get(i, j) * sign).fold(0.0, f64::max);
+            let magnitude = comp
+                .iter()
+                .map(|&(i, j)| relief.get(i, j) * sign)
+                .fold(0.0, f64::max);
             let n = pts.len() as f64;
-            let center = (pts.iter().map(|p| p.0).sum::<f64>() / n, pts.iter().map(|p| p.1).sum::<f64>() / n);
-            out.push(ReliefFeature { kind, center, length_m: len, width_m: wid, orientation_deg: ang, magnitude_m: magnitude, cells: comp });
+            let center = (
+                pts.iter().map(|p| p.0).sum::<f64>() / n,
+                pts.iter().map(|p| p.1).sum::<f64>() / n,
+            );
+            out.push(ReliefFeature {
+                kind,
+                center,
+                length_m: len,
+                width_m: wid,
+                orientation_deg: ang,
+                magnitude_m: magnitude,
+                cells: comp,
+            });
         }
     }
     out
@@ -122,7 +145,14 @@ pub fn detect_obstacles(cloud: &PointCloud, gm: &GroundModel) -> Vec<Obstacle> {
     }
     let min_h = |v: &Vec<f64>| v.iter().cloned().fold(f64::MAX, f64::min);
     let max_h = |v: &Vec<f64>| v.iter().cloned().fold(0.0, f64::max);
-    let mask = |f: &dyn Fn(&Vec<f64>) -> bool| Grid { x0: g.x0, y0: g.y0, cell: g.cell, nx: g.nx, ny: g.ny, data: hags.data.iter().map(f).collect::<Vec<bool>>() };
+    let mask = |f: &dyn Fn(&Vec<f64>) -> bool| Grid {
+        x0: g.x0,
+        y0: g.y0,
+        cell: g.cell,
+        nx: g.nx,
+        ny: g.ny,
+        data: hags.data.iter().map(f).collect::<Vec<bool>>(),
+    };
     // стоячі об'єкти: є точки біля землі
     let standing = mask(&|v| !v.is_empty() && min_h(v) < 2.0);
     // висока рослинність з околом 2 клітинки: крони над дорогою не плутаємо з дротами
@@ -150,7 +180,12 @@ pub fn detect_obstacles(cloud: &PointCloud, gm: &GroundModel) -> Vec<Obstacle> {
             let (mut maxh, mut minh, mut n) = (0.0f64, f64::MAX, 0usize);
             for &(i, j) in &comp {
                 let (cx, cy) = g.center(i, j);
-                bbox = (bbox.0.min(cx - g.cell / 2.0), bbox.1.min(cy - g.cell / 2.0), bbox.2.max(cx + g.cell / 2.0), bbox.3.max(cy + g.cell / 2.0));
+                bbox = (
+                    bbox.0.min(cx - g.cell / 2.0),
+                    bbox.1.min(cy - g.cell / 2.0),
+                    bbox.2.max(cx + g.cell / 2.0),
+                    bbox.3.max(cy + g.cell / 2.0),
+                );
                 for &h in hags.get(i, j) {
                     maxh = maxh.max(h);
                     minh = minh.min(h);
@@ -165,7 +200,7 @@ pub fn detect_obstacles(cloud: &PointCloud, gm: &GroundModel) -> Vec<Obstacle> {
                 ObstacleKind::Overhead
             } else if maxh >= 3.0 && area >= 60.0 {
                 ObstacleKind::Forest
-            } else if maxh >= 3.0 && area >= 2.0 {
+            } else if maxh >= 3.0 {
                 ObstacleKind::Tree
             } else {
                 ObstacleKind::Object
@@ -195,14 +230,34 @@ mod tests {
         let cloud = demo_scene(&layout, 42);
         let gm = GroundModel::estimate(&cloud, GroundParams::default()).unwrap();
         let relief = detect_relief_features(&gm, ReliefParams::default());
-        let berm = relief.iter().find(|r| r.kind == ReliefKind::Embankment).expect("насип не знайдено");
-        assert!((berm.center.0 - layout.berm_x).abs() < 4.0, "{:?}", berm.center);
+        let berm = relief
+            .iter()
+            .find(|r| r.kind == ReliefKind::Embankment)
+            .expect("насип не знайдено");
+        assert!(
+            (berm.center.0 - layout.berm_x).abs() < 4.0,
+            "{:?}",
+            berm.center
+        );
         assert!(berm.magnitude_m > 1.0);
-        assert!(relief.iter().any(|r| r.kind == ReliefKind::Trench), "окоп не знайдено");
+        assert!(
+            relief.iter().any(|r| r.kind == ReliefKind::Trench),
+            "окоп не знайдено"
+        );
         let obs = detect_obstacles(&cloud, &gm);
-        assert!(obs.iter().any(|o| o.kind == ObstacleKind::Forest), "ліс не знайдено: {obs:?}");
-        let wire = obs.iter().find(|o| o.kind == ObstacleKind::Overhead).expect("дріт не знайдено");
-        assert!((wire.min_height_m - layout.wire_height).abs() < 0.3, "{}", wire.min_height_m);
+        assert!(
+            obs.iter().any(|o| o.kind == ObstacleKind::Forest),
+            "ліс не знайдено: {obs:?}"
+        );
+        let wire = obs
+            .iter()
+            .find(|o| o.kind == ObstacleKind::Overhead)
+            .expect("дріт не знайдено");
+        assert!(
+            (wire.min_height_m - layout.wire_height).abs() < 0.3,
+            "{}",
+            wire.min_height_m
+        );
         assert!(obs.iter().any(|o| o.kind == ObstacleKind::Object));
     }
 }

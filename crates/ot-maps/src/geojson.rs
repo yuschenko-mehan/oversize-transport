@@ -43,7 +43,9 @@ impl Feature {
     pub fn bool_prop(&self, keys: &[&str]) -> bool {
         keys.iter().any(|k| match self.properties.get(*k) {
             Some(Value::Bool(b)) => *b,
-            Some(Value::String(s)) => !matches!(s.to_ascii_lowercase().as_str(), "" | "no" | "false" | "0"),
+            Some(Value::String(s)) => {
+                !matches!(s.to_ascii_lowercase().as_str(), "" | "no" | "false" | "0")
+            }
             Some(Value::Number(n)) => n.as_f64().unwrap_or(0.0) != 0.0,
             _ => false,
         })
@@ -61,37 +63,69 @@ pub fn parse_measure(s: &str) -> Option<f64> {
     if let Some(ft) = t.strip_suffix("ft") {
         return ft.trim().parse::<f64>().ok().map(|f| f * 0.3048);
     }
-    let num: String = t.chars().take_while(|c| c.is_ascii_digit() || *c == '.' || *c == ',' || *c == '-').collect();
+    let num: String = t
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == ',' || *c == '-')
+        .collect();
     num.replace(',', ".").parse().ok()
 }
 
 fn coord(v: &Value) -> Result<LatLon> {
-    let a = v.as_array().ok_or_else(|| Error::invalid("координата має бути масивом"))?;
-    let lon = a.first().and_then(Value::as_f64).ok_or_else(|| Error::invalid("немає довготи"))?;
-    let lat = a.get(1).and_then(Value::as_f64).ok_or_else(|| Error::invalid("немає широти"))?;
+    let a = v
+        .as_array()
+        .ok_or_else(|| Error::invalid("координата має бути масивом"))?;
+    let lon = a
+        .first()
+        .and_then(Value::as_f64)
+        .ok_or_else(|| Error::invalid("немає довготи"))?;
+    let lat = a
+        .get(1)
+        .and_then(Value::as_f64)
+        .ok_or_else(|| Error::invalid("немає широти"))?;
     Ok(LatLon::new(lat, lon))
 }
 
 fn line(v: &Value) -> Result<Vec<LatLon>> {
-    v.as_array().ok_or_else(|| Error::invalid("очікую масив координат"))?.iter().map(coord).collect()
+    v.as_array()
+        .ok_or_else(|| Error::invalid("очікую масив координат"))?
+        .iter()
+        .map(coord)
+        .collect()
 }
 
 fn rings(v: &Value) -> Result<Vec<Vec<LatLon>>> {
-    v.as_array().ok_or_else(|| Error::invalid("очікую масив кілець"))?.iter().map(line).collect()
+    v.as_array()
+        .ok_or_else(|| Error::invalid("очікую масив кілець"))?
+        .iter()
+        .map(line)
+        .collect()
 }
 
 fn geometry(v: &Value) -> Result<Geometry> {
-    let t = v.get("type").and_then(Value::as_str).ok_or_else(|| Error::invalid("геометрія без type"))?;
-    let c = v.get("coordinates").ok_or_else(|| Error::invalid("геометрія без coordinates"))?;
+    let t = v
+        .get("type")
+        .and_then(Value::as_str)
+        .ok_or_else(|| Error::invalid("геометрія без type"))?;
+    let c = v
+        .get("coordinates")
+        .ok_or_else(|| Error::invalid("геометрія без coordinates"))?;
     Ok(match t {
         "Point" => Geometry::Point(coord(c)?),
         "LineString" => Geometry::LineString(line(c)?),
         "MultiLineString" => Geometry::MultiLineString(rings(c)?),
         "Polygon" => Geometry::Polygon(rings(c)?),
         "MultiPolygon" => Geometry::MultiPolygon(
-            c.as_array().ok_or_else(|| Error::invalid("MultiPolygon"))?.iter().map(rings).collect::<Result<_>>()?,
+            c.as_array()
+                .ok_or_else(|| Error::invalid("MultiPolygon"))?
+                .iter()
+                .map(rings)
+                .collect::<Result<_>>()?,
         ),
-        other => return Err(Error::invalid(format!("тип геометрії {other} не підтримується"))),
+        other => {
+            return Err(Error::invalid(format!(
+                "тип геометрії {other} не підтримується"
+            )))
+        }
     })
 }
 
@@ -100,9 +134,17 @@ fn geometry(v: &Value) -> Result<Geometry> {
 pub fn parse(text: &str) -> Result<(Vec<Feature>, usize)> {
     let v: Value = serde_json::from_str(text)?;
     let items: Vec<&Value> = match v.get("type").and_then(Value::as_str) {
-        Some("FeatureCollection") => v.get("features").and_then(Value::as_array).map(|a| a.iter().collect()).unwrap_or_default(),
+        Some("FeatureCollection") => v
+            .get("features")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().collect())
+            .unwrap_or_default(),
         Some("Feature") => vec![&v],
-        _ => return Err(Error::invalid("очікую GeoJSON FeatureCollection або Feature")),
+        _ => {
+            return Err(Error::invalid(
+                "очікую GeoJSON FeatureCollection або Feature",
+            ))
+        }
     };
     let mut out = Vec::new();
     let mut skipped = 0;
@@ -113,9 +155,17 @@ pub fn parse(text: &str) -> Result<(Vec<Feature>, usize)> {
         };
         match geometry(g) {
             Ok(geometry) => out.push(Feature {
-                id: f.get("id").map(|i| i.as_str().map(String::from).unwrap_or_else(|| i.to_string())),
+                id: f.get("id").map(|i| {
+                    i.as_str()
+                        .map(String::from)
+                        .unwrap_or_else(|| i.to_string())
+                }),
                 geometry,
-                properties: f.get("properties").and_then(Value::as_object).cloned().unwrap_or_default(),
+                properties: f
+                    .get("properties")
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default(),
             }),
             Err(_) => skipped += 1,
         }

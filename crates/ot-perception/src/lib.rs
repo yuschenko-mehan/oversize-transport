@@ -21,6 +21,8 @@ pub mod synthetic;
 
 pub use cloud::{Point, PointCloud};
 pub use corridor::{analyze_corridor, ClearanceReport, Envelope};
-pub use features::{detect_obstacles, detect_relief_features, Obstacle, ObstacleKind, ReliefFeature, ReliefKind};
+pub use features::{
+    detect_obstacles, detect_relief_features, Obstacle, ObstacleKind, ReliefFeature, ReliefKind,
+};
 pub use ground::GroundModel;
 pub use report::{analyze_terrain, Finding, Severity, TerrainReport};

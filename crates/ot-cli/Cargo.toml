@@ -1,0 +1,23 @@
+[package]
+name = "ot-cli"
+description = "Командний рядок oversize: демо, оцінка, маршрут, документи, рельєф, навігація, Зір, Писар"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "oversize"
+path = "src/main.rs"
+
+[dependencies]
+ot-core.workspace = true
+ot-rules.workspace = true
+ot-perception.workspace = true
+ot-localization.workspace = true
+ot-maps.workspace = true
+ot-hazards.workspace = true
+ot-routing.workspace = true
+ot-ai.workspace = true
+ot-publicist.workspace = true
+ot-documents.workspace = true
+clap.workspace = true
+serde_json.workspace = true

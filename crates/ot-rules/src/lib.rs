@@ -5,10 +5,10 @@
 //! **Усі правила — чернетки для перевірки**, а не юридична консультація.
 //! Вбудовані файли: Україна (`UA`), Польща (`PL`), загальний шаблон (`GENERIC`).
 
+pub mod assess;
 pub mod condition;
 pub mod facts;
 pub mod jurisdiction;
-pub mod assess;
 
 pub use assess::{assess, Assessment, Exceedance, TriggeredRequirement};
 pub use condition::Condition;

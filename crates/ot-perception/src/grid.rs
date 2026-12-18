@@ -12,7 +12,14 @@ pub struct Grid<T> {
 
 impl<T: Clone> Grid<T> {
     pub fn new(x0: f64, y0: f64, cell: f64, nx: usize, ny: usize, fill: T) -> Self {
-        Self { x0, y0, cell, nx, ny, data: vec![fill; nx * ny] }
+        Self {
+            x0,
+            y0,
+            cell,
+            nx,
+            ny,
+            data: vec![fill; nx * ny],
+        }
     }
 
     pub fn like<U: Clone>(&self, fill: U) -> Grid<U> {
@@ -42,16 +49,26 @@ impl<T: Clone> Grid<T> {
     }
 
     pub fn center(&self, i: usize, j: usize) -> (f64, f64) {
-        (self.x0 + (i as f64 + 0.5) * self.cell, self.y0 + (j as f64 + 0.5) * self.cell)
+        (
+            self.x0 + (i as f64 + 0.5) * self.cell,
+            self.y0 + (j as f64 + 0.5) * self.cell,
+        )
     }
 
     /// Сусіди в межах радіуса `r` клітинок (без самої клітинки).
-    pub fn neighbors(&self, i: usize, j: usize, r: usize) -> impl Iterator<Item = (usize, usize)> + '_ {
+    pub fn neighbors(
+        &self,
+        i: usize,
+        j: usize,
+        r: usize,
+    ) -> impl Iterator<Item = (usize, usize)> + '_ {
         let i0 = i.saturating_sub(r);
         let j0 = j.saturating_sub(r);
         let i1 = (i + r).min(self.nx - 1);
         let j1 = (j + r).min(self.ny - 1);
-        (j0..=j1).flat_map(move |jj| (i0..=i1).map(move |ii| (ii, jj))).filter(move |&(ii, jj)| ii != i || jj != j)
+        (j0..=j1)
+            .flat_map(move |jj| (i0..=i1).map(move |ii| (ii, jj)))
+            .filter(move |&(ii, jj)| ii != i || jj != j)
     }
 }
 

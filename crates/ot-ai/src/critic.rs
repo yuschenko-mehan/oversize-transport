@@ -48,16 +48,28 @@ pub struct SensorEvidence {
 
 /// Перевірка проїзду під спорудою: лідар проти карти. Саме це правило автор попросив вбудувати:
 /// перед проїздом під мостом чи дротами Зір перевіряє реальну висоту і порівнює з картою.
-pub fn check_clearance(map_height_m: Option<f64>, lidar_overhead_m: Option<f64>, sign_m: Option<f64>, convoy_height_m: f64, margin_m: f64) -> Discrepancy {
+pub fn check_clearance(
+    map_height_m: Option<f64>,
+    lidar_overhead_m: Option<f64>,
+    sign_m: Option<f64>,
+    convoy_height_m: f64,
+    margin_m: f64,
+) -> Discrepancy {
     let need = convoy_height_m + margin_m;
-    let fmt = |v: Option<f64>| v.map(|h| format!("{h:.2} м")).unwrap_or_else(|| "немає даних".into());
+    let fmt = |v: Option<f64>| {
+        v.map(|h| format!("{h:.2} м"))
+            .unwrap_or_else(|| "немає даних".into())
+    };
     let map_s = fmt(map_height_m);
     let mut sensors = format!("лідар: {}", fmt(lidar_overhead_m));
     if let Some(s) = sign_m {
         sensors.push_str(&format!(", знак: {s:.2} м"));
     }
     // найменше з усіх відомих значень — найобережніше
-    let known: Vec<f64> = [map_height_m, lidar_overhead_m, sign_m].into_iter().flatten().collect();
+    let known: Vec<f64> = [map_height_m, lidar_overhead_m, sign_m]
+        .into_iter()
+        .flatten()
+        .collect();
     let worst = known.iter().cloned().fold(f64::INFINITY, f64::min);
     if let Some(l) = lidar_overhead_m {
         if l < need {
@@ -76,7 +88,10 @@ pub fn check_clearance(map_height_m: Option<f64>, lidar_overhead_m: Option<f64>,
                     what: "висота споруди на карті завищена".into(),
                     map_says: map_s,
                     sensors_say: sensors,
-                    action: format!("Проїзд можливий (запас {:.2} м), але оновіть карту значенням {l:.2} м", l - need),
+                    action: format!(
+                        "Проїзд можливий (запас {:.2} м), але оновіть карту значенням {l:.2} м",
+                        l - need
+                    ),
                 };
             }
         }
@@ -86,13 +101,25 @@ pub fn check_clearance(map_height_m: Option<f64>, lidar_overhead_m: Option<f64>,
                 what: "знак або карта показують меншу висоту, ніж лідар".into(),
                 map_says: map_s,
                 sensors_say: sensors,
-                action: "Зупинитися перед спорудою й виміряти висоту вручну (рейкою чи далекоміром)".into(),
+                action:
+                    "Зупинитися перед спорудою й виміряти висоту вручну (рейкою чи далекоміром)"
+                        .into(),
             };
         }
-        return Discrepancy { verdict: Verdict::Ok, what: "проїзд під спорудою".into(), map_says: map_s, sensors_say: sensors, action: format!("Запас по висоті {:.2} м", l - need) };
+        return Discrepancy {
+            verdict: Verdict::Ok,
+            what: "проїзд під спорудою".into(),
+            map_says: map_s,
+            sensors_say: sensors,
+            action: format!("Запас по висоті {:.2} м", l - need),
+        };
     }
     // лідар ще не бачить споруду
-    let verdict = if worst < need { Verdict::Stop } else { Verdict::CheckManually };
+    let verdict = if worst < need {
+        Verdict::Stop
+    } else {
+        Verdict::CheckManually
+    };
     Discrepancy {
         verdict,
         what: "проїзд під спорудою без вимірювання лідаром".into(),
@@ -107,13 +134,26 @@ pub fn check_clearance(map_height_m: Option<f64>, lidar_overhead_m: Option<f64>,
 }
 
 /// Загальна звірка карти з датчиками в поточному місці.
-pub fn cross_check(map: &MapExpectation, ev: &SensorEvidence, convoy_height_m: f64, margin_m: f64) -> Vec<Discrepancy> {
+pub fn cross_check(
+    map: &MapExpectation,
+    ev: &SensorEvidence,
+    convoy_height_m: f64,
+    margin_m: f64,
+) -> Vec<Discrepancy> {
     let mut out = Vec::new();
     let v = ev.vision.clone().unwrap_or_default();
     let structure_expected = map.bridge || map.power_line || map.max_height_m.is_some();
-    let structure_seen = v.bridge_or_overpass == Some(true) || v.power_lines == Some(true) || ev.lidar_overhead_m.is_some_and(|h| h < 12.0);
+    let structure_seen = v.bridge_or_overpass == Some(true)
+        || v.power_lines == Some(true)
+        || ev.lidar_overhead_m.is_some_and(|h| h < 12.0);
     if structure_expected || structure_seen {
-        out.push(check_clearance(map.max_height_m, ev.lidar_overhead_m, v.height_sign_m, convoy_height_m, margin_m));
+        out.push(check_clearance(
+            map.max_height_m,
+            ev.lidar_overhead_m,
+            v.height_sign_m,
+            convoy_height_m,
+            margin_m,
+        ));
     }
     if structure_seen && !structure_expected {
         out.push(Discrepancy {
@@ -130,7 +170,9 @@ pub fn cross_check(map: &MapExpectation, ev: &SensorEvidence, convoy_height_m: f
             what: "дороги не видно там, де вона є на карті".into(),
             map_says: "дорога".into(),
             sensors_say: format!("камера: дороги не видно ({})", v.source),
-            action: "Зупинитися: дорогу могло бути зруйновано чи перекрито; не з'їжджати з покриття".into(),
+            action:
+                "Зупинитися: дорогу могло бути зруйновано чи перекрито; не з'їжджати з покриття"
+                    .into(),
         });
     }
     let emb_seen = ev.lidar_embankment || v.embankment == Some(true) || v.trench == Some(true);
@@ -147,9 +189,21 @@ pub fn cross_check(map: &MapExpectation, ev: &SensorEvidence, convoy_height_m: f
     if forest_seen != map.forest && (ev.lidar_forest || v.forest.is_some()) {
         out.push(Discrepancy {
             verdict: Verdict::MapMismatch,
-            what: if forest_seen { "ліс, якого немає на карті".into() } else { "на карті ліс, а датчики його не бачать".into() },
-            map_says: if map.forest { "ліс".into() } else { "немає лісу".into() },
-            sensors_say: if forest_seen { "ліс".into() } else { "відкрита місцевість".into() },
+            what: if forest_seen {
+                "ліс, якого немає на карті".into()
+            } else {
+                "на карті ліс, а датчики його не бачать".into()
+            },
+            map_says: if map.forest {
+                "ліс".into()
+            } else {
+                "немає лісу".into()
+            },
+            sensors_say: if forest_seen {
+                "ліс".into()
+            } else {
+                "відкрита місцевість".into()
+            },
             action: "Оновити шар лісів у карті".into(),
         });
     }
@@ -176,26 +230,48 @@ mod tests {
         let d = check_clearance(Some(4.7), Some(4.45), None, 4.3, 0.1);
         assert_eq!(d.verdict, Verdict::MapMismatch);
         // лідар менше потрібного → стоп
-        assert_eq!(check_clearance(Some(4.7), Some(4.35), None, 4.3, 0.1).verdict, Verdict::Stop);
+        assert_eq!(
+            check_clearance(Some(4.7), Some(4.35), None, 4.3, 0.1).verdict,
+            Verdict::Stop
+        );
         // лідар ще не бачить, карта достатня → зупинитися перед спорудою й виміряти
-        assert_eq!(check_clearance(Some(5.0), None, None, 4.3, 0.1).verdict, Verdict::CheckManually);
+        assert_eq!(
+            check_clearance(Some(5.0), None, None, 4.3, 0.1).verdict,
+            Verdict::CheckManually
+        );
         // знак показує менше, ніж лідар → перевірити вручну
-        assert_eq!(check_clearance(None, Some(4.6), Some(4.2), 4.3, 0.1).verdict, Verdict::CheckManually);
-        assert_eq!(check_clearance(Some(5.0), Some(5.0), None, 4.3, 0.1).verdict, Verdict::Ok);
+        assert_eq!(
+            check_clearance(None, Some(4.6), Some(4.2), 4.3, 0.1).verdict,
+            Verdict::CheckManually
+        );
+        assert_eq!(
+            check_clearance(Some(5.0), Some(5.0), None, 4.3, 0.1).verdict,
+            Verdict::Ok
+        );
     }
 
     #[test]
     fn unmapped_structure_and_berm() {
-        let map = MapExpectation { road: true, ..Default::default() };
+        let map = MapExpectation {
+            road: true,
+            ..Default::default()
+        };
         let ev = SensorEvidence {
             lidar_overhead_m: Some(4.4),
             lidar_embankment: true,
-            vision: Some(SceneObservation { road_visible: Some(true), power_lines: Some(true), source: "тест".into(), ..Default::default() }),
+            vision: Some(SceneObservation {
+                road_visible: Some(true),
+                power_lines: Some(true),
+                source: "тест".into(),
+                ..Default::default()
+            }),
             ..Default::default()
         };
         let d = cross_check(&map, &ev, 4.5, 0.1);
         assert_eq!(d[0].verdict, Verdict::Stop);
-        assert!(d.iter().any(|x| x.what.contains("немає на карті") && x.what.contains("споруда")));
+        assert!(d
+            .iter()
+            .any(|x| x.what.contains("немає на карті") && x.what.contains("споруда")));
         assert!(d.iter().any(|x| x.action.contains("мінування")));
     }
 }

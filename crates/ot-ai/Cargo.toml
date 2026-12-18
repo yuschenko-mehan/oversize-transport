@@ -3,7 +3,6 @@ name = "ot-ai"
 description = "ШІ-помічники: Зір (зір/камера), Писар (друга думка від ШІ-чатів), критик карти, переклад"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
 
 [dependencies]
 ot-core.workspace = true
