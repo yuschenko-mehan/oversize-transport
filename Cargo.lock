@@ -24,6 +24,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ot-maps"
+version = "0.1.0"
+dependencies = [
+ "ot-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ot-perception"
 version = "0.1.0"
 dependencies = [
