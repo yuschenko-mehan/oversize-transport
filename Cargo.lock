@@ -33,6 +33,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ot-localization"
+version = "0.1.0"
+dependencies = [
+ "ot-core",
+ "serde",
+]
+
+[[package]]
 name = "ot-maps"
 version = "0.1.0"
 dependencies = [
