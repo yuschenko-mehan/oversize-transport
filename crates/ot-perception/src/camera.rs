@@ -214,7 +214,7 @@ pub fn synthetic_frame(width: usize, height: usize) -> RgbImage {
                 let half = 0.05 + (fy - 0.4) * 0.6;
                 if (fx - 0.5).abs() < half {
                     (128, 128, 125)
-                } else if fx < 0.3 || fx > 0.8 {
+                } else if !(0.3..=0.8).contains(&fx) {
                     (40, 120, 35)
                 } else if (0.55..0.65).contains(&fy) {
                     (150, 105, 60)

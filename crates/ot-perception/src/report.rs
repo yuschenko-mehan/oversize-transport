@@ -71,9 +71,9 @@ pub fn analyze_terrain(cloud: &PointCloud, path: Option<(&[(f64, f64)], &Envelop
             findings.push(Finding { severity: Severity::Info, text: format!("камера: {n}") });
         }
     }
-    if relief.iter().any(|_| true) || obstacles.iter().any(|o| o.kind == ObstacleKind::Forest) {
+    if !relief.is_empty() || obstacles.iter().any(|o| o.kind == ObstacleKind::Forest) {
         findings.push(Finding { severity: Severity::Caution, text: MINE_NOTE.into() });
     }
-    findings.sort_by(|a, b| b.severity.cmp(&a.severity));
+    findings.sort_by_key(|f| std::cmp::Reverse(f.severity));
     Some(TerrainReport { points: cloud.len(), relief, obstacles, corridor, camera, findings })
 }
