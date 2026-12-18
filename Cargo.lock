@@ -24,6 +24,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ot-perception"
+version = "0.1.0"
+dependencies = [
+ "ot-core",
+ "serde",
+]
+
+[[package]]
 name = "ot-rules"
 version = "0.1.0"
 dependencies = [
