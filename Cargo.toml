@@ -1,0 +1,31 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+rust-version = "1.80"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+clap = { version = "4", features = ["derive"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+ureq = { version = "3", features = ["json"] }
+base64 = "0.22"
+ot-core = { path = "crates/ot-core" }
+ot-rules = { path = "crates/ot-rules" }
+ot-perception = { path = "crates/ot-perception" }
+ot-localization = { path = "crates/ot-localization" }
+ot-maps = { path = "crates/ot-maps" }
+ot-hazards = { path = "crates/ot-hazards" }
+ot-routing = { path = "crates/ot-routing" }
+ot-ai = { path = "crates/ot-ai" }
+ot-publicist = { path = "crates/ot-publicist" }
+ot-documents = { path = "crates/ot-documents" }
+
+[profile.dev]
+opt-level = 1
