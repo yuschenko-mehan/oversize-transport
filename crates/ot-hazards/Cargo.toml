@@ -1,0 +1,11 @@
+[package]
+name = "ot-hazards"
+description = "Небезпечні зони: мінна небезпека з офіційних карт, ліси, насипи, заборонені райони"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ot-core.workspace = true
+ot-maps.workspace = true
+serde.workspace = true

@@ -24,6 +24,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ot-hazards"
+version = "0.1.0"
+dependencies = [
+ "ot-core",
+ "ot-maps",
+ "serde",
+]
+
+[[package]]
 name = "ot-maps"
 version = "0.1.0"
 dependencies = [
