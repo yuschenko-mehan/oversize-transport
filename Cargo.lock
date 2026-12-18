@@ -459,6 +459,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ot-publicist"
+version = "0.1.0"
+dependencies = [
+ "ot-core",
+ "ot-rules",
+ "serde",
+]
+
+[[package]]
 name = "ot-routing"
 version = "0.1.0"
 dependencies = [
