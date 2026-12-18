@@ -1,0 +1,71 @@
+{
+  "code": "GENERIC",
+  "name": "Шаблон для будь-якої країни",
+  "language": "en",
+  "units": "metric",
+  "status": "чернетка-шаблон (draft template): заповніть ліміти й органи для своєї країни",
+  "limits": {
+    "width_m": 2.55,
+    "height_m": 4.0,
+    "length_m": 16.5,
+    "gross_mass_t": 40.0,
+    "single_axle_t": 10.0,
+    "tandem_t": 18.0,
+    "tridem_t": 24.0,
+    "group_spacing_m": 1.8,
+    "rear_overhang_m": 1.0,
+    "clearance_height_margin_m": 0.1,
+    "clearance_width_margin_m": 1.0
+  },
+  "requirements": [
+    {
+      "id": "generic_permit",
+      "kind": "permit",
+      "title": "National oversize/overweight movement permit",
+      "authority": "National road authority (fill in)",
+      "where_to_apply": "Fill in: portal or office of the road authority",
+      "why_there": "Most countries require a permit when legal dimensions or weights are exceeded",
+      "when": {"any": [{"flag": "oversize"}, {"flag": "overweight"}]},
+      "lead_time_days": 10,
+      "risks": ["Thresholds here are placeholders based on EU Directive 96/53/EC"],
+      "next_step": "Find the national authority and its permit categories",
+      "mandatory": true,
+      "sources": ["eu_96_53"],
+      "documents": ["generic_application", "cargo_sheet", "route_scheme"]
+    },
+    {
+      "id": "generic_escort",
+      "kind": "cover_vehicle",
+      "title": "Escort / pilot vehicle",
+      "authority": "Carrier or police (fill in)",
+      "where_to_apply": "Usually set by the permit",
+      "why_there": "Wide or long loads usually need an escort",
+      "when": {"any": [{"gt": ["width_m", 3.5]}, {"gt": ["length_m", 25.0]}]},
+      "lead_time_days": 1,
+      "risks": ["Thresholds are placeholders"],
+      "next_step": "Check national escort thresholds",
+      "mandatory": true,
+      "sources": [],
+      "documents": []
+    },
+    {
+      "id": "generic_mine_safety",
+      "kind": "safety",
+      "title": "Check route against official mine/UXO hazard maps where relevant",
+      "authority": "National mine action authority",
+      "where_to_apply": "Official mine action maps",
+      "why_there": "The software cannot detect mines or declare an area safe; it only avoids known zones",
+      "when": {"flag": "near_mine_zone"},
+      "lead_time_days": 0,
+      "risks": ["Maps can be incomplete"],
+      "next_step": "Verify the route with the national mine action authority before the trip",
+      "mandatory": true,
+      "sources": [],
+      "documents": []
+    }
+  ],
+  "sources": [
+    {"id": "eu_96_53", "title": "Council Directive 96/53/EC, Annex I", "url": "https://legislation.gov.uk/eudr/1996/53/annex/I/data.pdf", "checked": "2026-12-18"}
+  ],
+  "notes": ["Copy this file, change code/name/limits/requirements and load it with --rules <file>."]
+}

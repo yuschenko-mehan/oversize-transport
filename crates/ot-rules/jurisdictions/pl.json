@@ -1,0 +1,78 @@
+{
+  "code": "PL",
+  "name": "Polska (приклад країни ЄС)",
+  "language": "pl",
+  "units": "metric",
+  "status": "чернетка для перевірки: приклад, зібраний з відкритих джерел 18.12.2026; категорії дозволів не розписані",
+  "limits": {
+    "width_m": 2.55,
+    "height_m": 4.0,
+    "length_m": 16.5,
+    "gross_mass_t": 40.0,
+    "single_axle_t": 11.5,
+    "tandem_t": 18.0,
+    "tridem_t": 24.0,
+    "group_spacing_m": 1.8,
+    "rear_overhang_m": 2.0,
+    "clearance_height_margin_m": 0.1,
+    "clearance_width_margin_m": 1.0
+  },
+  "requirements": [
+    {
+      "id": "pl_permit",
+      "kind": "permit",
+      "title": "Zezwolenie na przejazd pojazdu nienormatywnego (дозвіл на проїзд ненормативного ТЗ)",
+      "authority": "GDDKiA (Генеральна дирекція національних доріг і автомагістралей) — для категорій III–V; для інших категорій орган залежить від категорії",
+      "where_to_apply": "Центральний офіс або регіональний відділ GDDKiA; категорію визначити за таблицею категорій дозволів",
+      "why_there": "Ненормативний ТЗ потребує дозволу відповідної категорії залежно від габаритів, мас і доріг на маршруті",
+      "when": {"any": [{"flag": "oversize"}, {"flag": "overweight"}]},
+      "lead_time_days": 14,
+      "risks": [
+        "Категорії III–IV: до 3 робочих днів; категорія V: до 14 робочих днів або 30 днів, якщо треба оцінити пристосування інфраструктури",
+        "Маршрут має мати запас 0,1 м по висоті та 1,0 м по ширині"
+      ],
+      "next_step": "Визначити категорію дозволу за таблицею GDDKiA і подати заяву",
+      "mandatory": true,
+      "sources": ["gddkia_non_standard", "eu_96_53"],
+      "documents": ["generic_application", "cargo_sheet", "route_scheme"]
+    },
+    {
+      "id": "pl_pilot",
+      "kind": "cover_vehicle",
+      "title": "Pilotowanie (супровід пілотними автомобілями)",
+      "authority": "Перевізник; умови визначаються дозволом і розпорядженням 2012 р. про пілотування",
+      "where_to_apply": "Зазначається в дозволі",
+      "why_there": "Для великих габаритів потрібен пілотний автомобіль; точні пороги перевірити в розпорядженні",
+      "when": {"any": [{"gt": ["width_m", 3.4]}, {"gt": ["length_m", 23.0]}]},
+      "lead_time_days": 1,
+      "risks": ["Пороги в цьому файлі приблизні — перевірити"],
+      "next_step": "Перевірити вимоги до пілотування для своєї категорії",
+      "mandatory": true,
+      "sources": ["gddkia_non_standard"],
+      "documents": []
+    },
+    {
+      "id": "pl_border",
+      "kind": "notice",
+      "title": "Перетин кордону ЄС з ненормативним вантажем",
+      "authority": "Митна й прикордонна служби, перевізник",
+      "where_to_apply": "Пункт пропуску, обраний для великогабаритних вантажів",
+      "why_there": "Не всі пункти пропуску приймають великогабаритні ТЗ; потрібні дозволи обох країн",
+      "when": {"any": [{"flag": "oversize"}, {"flag": "overweight"}]},
+      "lead_time_days": 3,
+      "risks": ["Черги на кордоні; дати дозволів обох країн мають збігатися"],
+      "next_step": "Підібрати пункт пропуску, що приймає такий габарит, і узгодити дати дозволів",
+      "mandatory": false,
+      "sources": [],
+      "documents": []
+    }
+  ],
+  "sources": [
+    {"id": "gddkia_non_standard", "title": "GDDKiA: Non-standard passages", "url": "https://archiwum.gddkia.gov.pl/en/aprint/8348/non-standard-passages", "checked": "2026-12-18"},
+    {"id": "eu_96_53", "title": "Council Directive 96/53/EC, Annex I (максимальні габарити й маси в ЄС)", "url": "https://legislation.gov.uk/eudr/1996/53/annex/I/data.pdf", "checked": "2026-12-18"}
+  ],
+  "notes": [
+    "Довжина 16,5 м — для сідельного автопоїзда; для автопоїзда з причепом у ЄС 18,75 м.",
+    "Навантаження 11,5 т — для ведучої осі; для неведучої одиночної осі в ЄС 10 т."
+  ]
+}
