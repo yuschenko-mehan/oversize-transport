@@ -1,5 +1,6 @@
 //! `oversize` — командний рядок системи великогабаритних перевезень.
 
+mod community;
 mod demo;
 mod maps;
 mod util;
@@ -262,6 +263,14 @@ enum Cmd {
         #[arg(long, default_value = "out/pisar")]
         outbox: PathBuf,
     },
+    /// Спільні позначки водіїв (аварії, перешкоди, мости, сітки, гілки) і профілі рацій
+    Community {
+        /// Тека сховища (за замовчуванням OT_COMMUNITY_DIR або <OT_DATA_DIR>/community)
+        #[arg(long, global = true)]
+        dir: Option<PathBuf>,
+        #[command(subcommand)]
+        cmd: community::CommunityCmd,
+    },
     /// Перелік і вміст вбудованих правил країн
     Rules {
         /// Показати правила країни (UA, PL, GENERIC)
@@ -378,6 +387,9 @@ fn run(cli: Cli) -> Result<()> {
         },
         Cmd::Maps { cmd } => run_maps(cmd),
         Cmd::GnssCheck { nmea, agree_m } => util::cmd_gnss_check(&nmea, agree_m),
+        Cmd::Community { dir, cmd } => {
+            community::run(cmd, &dir.unwrap_or_else(community::default_dir))
+        }
         Cmd::Zir {
             image,
             map_height,

@@ -18,6 +18,10 @@ base64 = "0.22"
 tiff = { version = "0.11", default-features = false, features = ["deflate", "lzw"] }
 osmpbf = "0.3"
 quick-xml = "0.42"
+ed25519-dalek = "2"
+sha2 = "0.10"
+getrandom = "0.3"
+tiny_http = "0.12"
 ot-core = { path = "crates/ot-core" }
 ot-rules = { path = "crates/ot-rules" }
 ot-perception = { path = "crates/ot-perception" }
@@ -28,6 +32,7 @@ ot-routing = { path = "crates/ot-routing" }
 ot-ai = { path = "crates/ot-ai" }
 ot-publicist = { path = "crates/ot-publicist" }
 ot-documents = { path = "crates/ot-documents" }
+ot-community = { path = "crates/ot-community" }
 
 [profile.dev]
 opt-level = 1

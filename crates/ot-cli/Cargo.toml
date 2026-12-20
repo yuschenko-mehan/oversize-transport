@@ -1,6 +1,6 @@
 [package]
 name = "ot-cli"
-description = "Командний рядок oversize: демо, оцінка, маршрут, документи, рельєф, навігація, Зір, Писар"
+description = "Командний рядок oversize: демо, оцінка, маршрут, документи, рельєф, навігація, Зір, Писар, спільні позначки"
 version.workspace = true
 edition.workspace = true
 
@@ -19,6 +19,7 @@ ot-routing.workspace = true
 ot-ai.workspace = true
 ot-publicist.workspace = true
 ot-documents.workspace = true
+ot-community.workspace = true
 clap.workspace = true
 serde_json.workspace = true
 ureq.workspace = true
