@@ -53,7 +53,8 @@
       "properties": {
         "attribution": [
           "© ESA WorldCover project / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium. Ліцензія CC BY 4.0. Zanaga, D. et al. (2022) ESA WorldCover 10 m 2021 v200, doi:10.5281/zenodo.7254221",
-          "Source: EC JRC/Google (JRC Global Surface Water v1.4, 1984–2021). Pekel, J.-F., Cottam, A., Gorelick, N., Belward, A. S. (2016) High-resolution mapping of global surface water and its long-term changes. Nature 540, 418–422, doi:10.1038/nature20584"
+          "Source: EC JRC/Google (JRC Global Surface Water v1.4, 1984–2021). Pekel, J.-F., Cottam, A., Gorelick, N., Belward, A. S. (2016) High-resolution mapping of global surface water and its long-term changes. Nature 540, 418–422, doi:10.1038/nature20584",
+          "ДЕМО-дані: вигадано для перевірки програми, не реальні"
         ],
         "length_km": 98.13386855433608,
         "name": "маршрут",
@@ -118,6 +119,21 @@
         "detail": "висота дротів 6.50 м, запас 2.20 м",
         "kind": "ЛЕП / контактна мережа",
         "road": "Об'їзна О-02 (демо)"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": {
+        "coordinates": [
+          30.16568578553616,
+          49.82386533665835
+        ],
+        "type": "Point"
+      },
+      "properties": {
+        "detail": "на ≈1200 м на дорозі чи обабіч: ліс зник чи пошкоджений (вирубка, пожежа, бої) (знімок 2025-08-31, порівняно з 2021-08-15) — перевірити, могло змінитися; дорогу, узбіччя й міст могло пошкодити — огляд перед рейсом",
+        "kind": "місцевість змінилася після 2021",
+        "road": "Обхідна О-03 (демо)"
       },
       "type": "Feature"
     },

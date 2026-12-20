@@ -12,3 +12,5 @@
 * `gsw_occurrence_irpin_excerpt.tif`, `gsw_seasonality_irpin_excerpt.tif` — та сама ділянка (80×120 клітинок) з тайлів
   JRC Global Surface Water v1.4 (30E_60N), перезаписана з DEFLATE замість LZW. Source: EC JRC/Google.
 * `terrain.osm` — **вигаданий** фрагмент OSM для перевірки імпорту перешкод поза дорогою (рів, насип, болото, окоп, огорожа, струмок).
+* `s2_changes_36UUA_excerpt.tif` + `.json` — справжня вирізка 100×100 клітинок (2 × 2 км, UTM 36N) результату
+  `oversize maps changes` для тайла 36UUA (15.08.2021 → 31.08.2025). Contains modified Copernicus Sentinel data (2021, 2025).

@@ -136,9 +136,33 @@ marks = [
          {"type": "LineString", "coordinates": [[30.175, 49.945], [30.165, 49.925]]}),
 ]
 json.dump({"type": "FeatureCollection", "features": marks}, open(os.path.join(tdir, "overhead_marks_demo.geojson"), "w"), ensure_ascii=False, indent=1)
+# зміни після 2021 (як після `oversize maps changes`): коди 1 без змін, 10 ліс зник, 20 рослинність знищено, 30 нова вода
+os.makedirs(os.path.join(tdir, "changes"), exist_ok=True)
+crows = []
+for r in range(tnr):
+    lat = ty0 + (tnr - 1 - r + 0.5) * dy
+    row = []
+    for c in range(tnc):
+        lon = tx0 + (c + 0.5) * dx
+        v = 1
+        if 49.818 <= lat <= 49.824 and 30.150 <= lon <= 30.166:
+            v = 10                                      # вирубка в лісі біля обхідної
+        if m(lat - 49.7950, lon - 30.1300, lat) < 120:
+            v = 20                                      # вигоріла чи перекопана ділянка на луках
+        if m(lat - 49.7880, lon - 30.1150, lat) < 90:
+            v = 30                                      # нова вода
+        row.append(str(v))
+    crows.append(" ".join(row))
+open(os.path.join(tdir, "changes", "changes_demo.asc"), "w").write(hdr + "\n".join(crows) + "\n")
+scene = lambda i, d: {"id": i, "date": d, "cloud_pct": 0.0, "scale": 0.0001, "offset": 0.0}
+json.dump({"tile": "ДЕМО (вигадано)", "before": scene("ДЕМО-2021", "2021-08-15"), "after": scene("ДЕМО-2025", "2025-08-31"),
+           "thresholds": {"forest_dnbr": 0.27, "forest_nbr_before": 0.3, "veg_dnbr": 0.35, "veg_nbr_before": 0.2, "min_neighbours": 2},
+           "counts": {}, "unknown_cells": 0, "attribution": [DEMO]},
+          open(os.path.join(tdir, "changes", "changes_demo.json"), "w"), ensure_ascii=False, indent=1)
 open(os.path.join(tdir, "README.md"), "w").write(
     "# ДЕМО-місцевість (вигадана)\n\n"
     "Те саме розташування файлів, що й після `oversize maps fetch` для справжніх даних: `landcover/` (коди ESA WorldCover),\n"
     "`water/` (`occurrence`, `seasonality` як у JRC Global Surface Water), `obstacles_demo.geojson` (як terrain.geojson з OSM),\n"
-    "`overhead_marks_demo.geojson` — власні позначки над дорогою (антидронові сітки). Усе вигадано для перевірки програми.\n")
+    "`overhead_marks_demo.geojson` — власні позначки над дорогою (антидронові сітки), `changes/` — зміни після 2021 року\n"
+    "(як після `oversize maps changes`). Усе вигадано для перевірки програми.\n")
 print("готово:", out)

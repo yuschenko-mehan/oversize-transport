@@ -64,23 +64,30 @@ impl TiffRaster {
     }
 
     pub fn bounds(&self) -> BBox {
-        BBox {
-            west: self.g.x0,
-            north: self.g.y0,
-            east: self.g.x0 + self.g.width as f64 * self.g.sx,
-            south: self.g.y0 - self.g.height as f64 * self.g.sy,
+        self.g.bounds_deg()
+    }
+
+    /// Розмір клітинки в метрах (приблизно, по широті).
+    pub fn cell_m(&self) -> f64 {
+        match self.g.utm {
+            Some(_) => self.g.sy,
+            None => self.g.sy * 111_320.0,
         }
     }
 
-    /// Розмір клітинки (довгота, широта), градуси.
-    pub fn cell_deg(&self) -> (f64, f64) {
-        (self.g.sx, self.g.sy)
+    /// Проєкція файлу (якщо він у метрах UTM).
+    pub fn utm(&self) -> Option<crate::utm::Utm> {
+        self.g.utm
     }
 
     /// Клітинка (стовпчик, рядок), у яку потрапляє точка.
     fn cell(&self, p: &LatLon) -> Option<(usize, usize)> {
-        let c = ((p.lon - self.g.x0) / self.g.sx).floor();
-        let r = ((self.g.y0 - p.lat) / self.g.sy).floor();
+        let (x, y) = match self.g.utm {
+            Some(z) => z.forward(p),
+            None => (p.lon, p.lat),
+        };
+        let c = ((x - self.g.x0) / self.g.sx).floor();
+        let r = ((self.g.y0 - y) / self.g.sy).floor();
         if c < 0.0 || r < 0.0 || c >= self.g.width as f64 || r >= self.g.height as f64 {
             return None;
         }
@@ -126,6 +133,28 @@ impl TiffRaster {
 
     fn chunk_index(&self, col: usize, row: usize) -> u32 {
         ((row / self.chunk_h) * self.across + col / self.chunk_w) as u32
+    }
+
+    /// Сітка файлу: ширина, висота, лівий верхній кут, розмір клітинки.
+    pub fn grid(&self) -> (usize, usize, f64, f64, f64, f64) {
+        (
+            self.g.width,
+            self.g.height,
+            self.g.x0,
+            self.g.y0,
+            self.g.sx,
+            self.g.sy,
+        )
+    }
+
+    /// Розмір внутрішньої плитки файлу.
+    pub fn chunk_size(&self) -> (usize, usize) {
+        (self.chunk_w, self.chunk_h)
+    }
+
+    /// Розпакована плитка (рядками, шириною корисних даних).
+    pub fn chunk_data(&self, idx: u32) -> Result<Arc<Vec<f32>>> {
+        self.chunk(idx)
     }
 
     /// Значення клітинки, в яку потрапляє точка (без інтерполяції: це коди класів).
@@ -178,11 +207,10 @@ impl RasterSource {
 
     /// Розмір клітинки в метрах (приблизно, по широті).
     pub fn cell_m(&self) -> f64 {
-        let deg = match self {
-            RasterSource::Tiff(t) => t.cell_deg().1,
-            RasterSource::Grid(g) => g.cell_lat,
-        };
-        deg * 111_320.0
+        match self {
+            RasterSource::Tiff(t) => t.cell_m(),
+            RasterSource::Grid(g) => g.cell_lat * 111_320.0,
+        }
     }
 
     pub fn name(&self) -> String {
@@ -203,7 +231,7 @@ pub struct RasterSet {
     pub sources: Vec<RasterSource>,
 }
 
-fn raster_ext(p: &Path) -> Option<&'static str> {
+pub(crate) fn raster_ext(p: &Path) -> Option<&'static str> {
     let e = p.extension()?.to_str()?.to_ascii_lowercase();
     match e.as_str() {
         "tif" | "tiff" => Some("tif"),
@@ -282,8 +310,17 @@ impl RasterSet {
     }
 
     pub fn values(&self, pts: &[LatLon]) -> Result<Vec<Option<f32>>> {
-        let mut out: Vec<Option<f32>> = vec![None; pts.len()];
-        for s in &self.sources {
+        Ok(self
+            .values_src(pts)?
+            .into_iter()
+            .map(|v| v.map(|(x, _)| x))
+            .collect())
+    }
+
+    /// Значення й номер тайла, з якого воно взяте (щоб знати дату знімка цього тайла).
+    pub fn values_src(&self, pts: &[LatLon]) -> Result<Vec<Option<(f32, usize)>>> {
+        let mut out: Vec<Option<(f32, usize)>> = vec![None; pts.len()];
+        for (si, s) in self.sources.iter().enumerate() {
             let b = s.bounds();
             let idx: Vec<usize> = (0..pts.len())
                 .filter(|&i| out[i].is_none() && b.contains(&pts[i]))
@@ -295,12 +332,12 @@ impl RasterSet {
                 RasterSource::Tiff(t) => {
                     let sub: Vec<LatLon> = idx.iter().map(|&i| pts[i]).collect();
                     for (k, v) in t.values(&sub)?.into_iter().enumerate() {
-                        out[idx[k]] = v;
+                        out[idx[k]] = v.map(|x| (x, si));
                     }
                 }
                 RasterSource::Grid(g) => {
                     for i in idx {
-                        out[i] = g.value_nearest(&pts[i]).map(|v| v as f32);
+                        out[i] = g.value_nearest(&pts[i]).map(|v| (v as f32, si));
                     }
                 }
             }

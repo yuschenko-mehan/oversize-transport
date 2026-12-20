@@ -1,0 +1,38 @@
+{
+ "tile": "36UUA (вирізка 2×2 км)",
+ "before": {
+  "id": "S2B_36UUA_20210815_1_L2A",
+  "date": "2021-08-15",
+  "cloud_pct": 0.003013,
+  "scale": 0.0001,
+  "offset": 0.0,
+  "offset_checked": true
+ },
+ "after": {
+  "id": "S2A_36UUA_20250831_0_L2A",
+  "date": "2025-08-31",
+  "cloud_pct": 0.000143,
+  "scale": 0.0001,
+  "offset": 0.0,
+  "offset_checked": true
+ },
+ "thresholds": {
+  "forest_dnbr": 0.27,
+  "forest_nbr_before": 0.3,
+  "veg_dnbr": 0.35,
+  "veg_nbr_before": 0.2,
+  "min_neighbours": 2
+ },
+ "counts": {
+  "ForestLoss": 200058,
+  "NewWater": 10656,
+  "Unchanged": 29740658,
+  "VegetationLoss": 39796,
+  "WaterGone": 29694
+ },
+ "unknown_cells": 119238,
+ "attribution": [
+  "Contains modified Copernicus Sentinel data (2021, 2025), Sentinel-2 L2A (Element 84 / AWS Open Data)",
+  "© ESA WorldCover project / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium. Ліцензія CC BY 4.0. Zanaga, D. et al. (2022) ESA WorldCover 10 m 2021 v200, doi:10.5281/zenodo.7254221"
+ ]
+}

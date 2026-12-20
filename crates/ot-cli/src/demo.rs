@@ -319,11 +319,9 @@ fn terrain_section(
         route.length_m / 1000.0
     )
     .ok();
-    for st in route
-        .structures
-        .iter()
-        .filter(|st| st.kind.contains("крони") || st.kind.contains("сітка"))
-    {
+    for st in route.structures.iter().filter(|st| {
+        st.kind.contains("крони") || st.kind.contains("сітка") || st.kind == ot_routing::CHANGED
+    }) {
         writeln!(rep, "- {} ({}): {}", st.kind, st.road, st.detail).ok();
     }
     for wmsg in route.warnings.iter().filter(|w| {
@@ -331,6 +329,7 @@ fn terrain_section(
             || w.contains("під водою")
             || w.contains("крони")
             || w.contains("сітк")
+            || w.contains("Sentinel-2")
     }) {
         writeln!(rep, "- {wmsg}").ok();
     }

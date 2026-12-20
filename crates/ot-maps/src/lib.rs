@@ -12,6 +12,7 @@
 
 pub mod attribution;
 pub mod bbox;
+pub mod changes;
 pub mod dem;
 pub mod geojson;
 pub mod geotiff;
@@ -24,6 +25,7 @@ pub mod raster;
 pub mod roads;
 pub mod terminals;
 pub mod terrain;
+pub mod utm;
 pub mod water;
 
 pub use bbox::BBox;

@@ -76,6 +76,32 @@ enum MapsCmd {
         #[arg(long)]
         no_landmarks: bool,
     },
+    /// Свіжі знімки Sentinel-2 (безкоштовно, без облікового запису) і пошук змін після 2021 року:
+    /// вирубки, пожежі, знищена рослинність на луках, нова вода, спущені водойми
+    Changes {
+        #[arg(long, default_value = "kyiv")]
+        area: String,
+        /// Тека даних (має містити landcover/ після `maps fetch`)
+        #[arg(long)]
+        dir: Option<PathBuf>,
+        /// Тайли Sentinel-2 через кому (напр. 36UUA); за замовчуванням усі для ділянки
+        #[arg(long)]
+        tiles: Option<String>,
+        /// Рік знімка «до» (рік карти покриву)
+        #[arg(long, default_value_t = 2021)]
+        before: i32,
+        /// Рік знімка «після»
+        #[arg(long, default_value_t = 2025)]
+        after: i32,
+        /// Місяці, з яких брати безхмарний знімок (той самий сезон в обох роках)
+        #[arg(long, default_value = "6,7,8")]
+        months: String,
+        /// Не видаляти завантажені канали (≈ 180 МБ на знімок)
+        #[arg(long)]
+        keep_scenes: bool,
+        #[arg(long)]
+        force: bool,
+    },
     /// Що в точках за супутниковими даними (покрив, вода, вологість) і чи можна туди з'їхати з дороги
     TerrainProbe {
         /// Тека даних з landcover/, water/, moisture/ (як після `maps fetch`)
@@ -576,6 +602,37 @@ fn run_maps(cmd: MapsCmd) -> Result<()> {
             satellite_only || !(dem_only || osm_only || no_satellite),
             force,
         ),
+        MapsCmd::Changes {
+            area,
+            dir,
+            tiles,
+            before,
+            after,
+            months,
+            keep_scenes,
+            force,
+        } => {
+            let months = months
+                .split(',')
+                .map(|m| {
+                    m.trim()
+                        .parse::<u32>()
+                        .ok()
+                        .filter(|m| (1..=12).contains(m))
+                        .ok_or_else(|| ot_core::Error::invalid("місяці: числа 1–12 через кому"))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            maps::cmd_changes(
+                &BBox::named_or_parse(&area)?,
+                &dir.unwrap_or_else(maps::default_data_dir),
+                tiles.as_deref(),
+                before,
+                after,
+                &months,
+                keep_scenes,
+                force,
+            )
+        }
         MapsCmd::TerrainProbe {
             terrain,
             obstacles,

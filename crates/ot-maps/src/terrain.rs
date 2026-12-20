@@ -13,6 +13,7 @@
 //! Поле чи луки ніколи не стають «безпечними»: найкраще, що каже ця система, — «умовно проїзно».
 
 use crate::bbox::BBox;
+use crate::changes::{ChangeKind, ChangeMeta};
 use crate::geojson::{self, Geometry};
 use crate::raster::RasterSet;
 use ot_core::{LatLon, Result};
@@ -125,6 +126,27 @@ pub struct Obstacle {
     pub area: bool,
 }
 
+/// Зміна після 2021 року за свіжим знімком Sentinel-2.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ChangeInfo {
+    pub kind: ChangeKind,
+    /// Дати знімків «до» і «після» (РРРР-ММ-ДД).
+    pub before: String,
+    pub after: String,
+}
+
+impl ChangeInfo {
+    /// «ліс зник… (знімок 2025-08-31, порівняно з 2021-08-15) — перевірити, могло змінитися»
+    pub fn describe(&self) -> String {
+        format!(
+            "{} (знімок {}, порівняно з {}) — перевірити, могло змінитися",
+            self.kind.label_uk(),
+            self.after,
+            self.before
+        )
+    }
+}
+
 /// Усе, що відомо про точку поза дорогою.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct TerrainCell {
@@ -132,6 +154,8 @@ pub struct TerrainCell {
     pub water: WaterInfo,
     /// Індекс вологості NDMI (−1…1) зі знімка Sentinel-2, якщо його завантажено.
     pub ndmi: Option<f32>,
+    /// Що змінилося після 2021 року (якщо знімки змін завантажено і місце не під хмарою).
+    pub change: Option<ChangeInfo>,
 }
 
 /// Чи можна проїхати клітинкою поза дорогою.
@@ -192,6 +216,10 @@ impl OffroadPolicy {
         let Some(class) = c.class else {
             return Blocked("немає даних покриву".into());
         };
+        // свіжий знімок показав зміну: карта 2021 року тут уже не про те, що є
+        if let Some(ch) = c.change.as_ref().filter(|ch| ch.kind.is_change()) {
+            return Blocked(ch.describe());
+        }
         if c.water.permanent() {
             return Blocked("вода (JRC)".into());
         }
@@ -229,7 +257,7 @@ impl OffroadPolicy {
 
 /// Чого не видно на цих даних. Ці рядки йдуть у кожен звіт, де використано покрив землі.
 pub const LIMITS_UK: &[&str] = &[
-    "Покрив землі ESA WorldCover має клітинку 10 м і знятий у 2021 році, до повномасштабної війни: нових окопів, вирв, бліндажів, зруйнованих мостів і загороджень після 2022 року в ньому немає.",
+    "Покрив землі ESA WorldCover має клітинку 10 м і знятий у 2021 році, до повномасштабної війни: нових окопів, вирв, бліндажів, зруйнованих мостів і загороджень після 2022 року в ньому немає. Пошук змін за свіжими знімками Sentinel-2 (20 м, `oversize maps changes`) бачить лише великі зміни — вирубки, пожежі, знищену рослинність, нову чи зниклу воду — і лише там, де обидва знімки без хмар; окремих вирв, окопів і руйнувань, менших за кілька клітинок, він не бачить.",
     "На 10 м не видно ровів і канав (1–3 м завширшки), окопів, вирв від снарядів, ям, пнів, каміння, дротів, загорож і м'якого ґрунту під травою; рельєф Copernicus 30 м не показує насипів і виїмок, вужчих за 30–60 м, і містить дерева й будинки.",
     "Рови, канави, насипи й окопи, позначені в OpenStreetMap, враховано лише там, де їх хтось наніс на карту; відсутність у карті не означає, що їх немає.",
     "Поза дорогою їхати лише кроком з увімкненим лідаром і зупинятися на кожне виявлене заглиблення чи насип; поле, луки чи узбіччя не перевірені на вибухонебезпечні предмети — без акту обстеження не заїжджати. Система не виявляє мін.",
@@ -242,6 +270,9 @@ pub struct Terrain {
     pub occurrence: RasterSet,
     pub seasonality: RasterSet,
     pub moisture: RasterSet,
+    /// Зміни після 2021 року (`changes/` після `oversize maps changes`) і опис кожного файлу.
+    pub changes: RasterSet,
+    pub change_meta: Vec<ChangeMeta>,
     pub obstacles: Vec<Obstacle>,
     pub obstacles_source: Option<PathBuf>,
 }
@@ -258,11 +289,14 @@ impl Terrain {
                 Ok(RasterSet::default())
             }
         };
+        let (changes, change_meta) = Self::load_changes(&root.join("changes"), bbox)?;
         let t = Self {
             landcover: sub("landcover", None)?,
             occurrence: sub("water", Some("occurrence"))?,
             seasonality: sub("water", Some("seasonality"))?,
             moisture: sub("moisture", None)?,
+            changes,
+            change_meta,
             obstacles: Vec::new(),
             obstacles_source: None,
         };
@@ -273,6 +307,32 @@ impl Terrain {
             )));
         }
         Ok(t)
+    }
+
+    /// Файли змін з описами (`<назва>.json` поруч). Файл без опису пропускається: без дат знімків
+    /// зміну не можна чесно показати.
+    fn load_changes(dir: &Path, bbox: Option<&BBox>) -> Result<(RasterSet, Vec<ChangeMeta>)> {
+        let mut pairs = Vec::new();
+        if dir.is_dir() {
+            let mut files: Vec<PathBuf> = std::fs::read_dir(dir)?
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| crate::raster::raster_ext(p).is_some())
+                .collect();
+            files.sort();
+            for f in files {
+                let Ok(m) = ChangeMeta::load(&f.with_extension("json")) else {
+                    continue;
+                };
+                let s = RasterSet::open_file(&f)?;
+                if bbox.is_none_or(|b| s.bounds().intersects(b)) {
+                    pairs.push((s, m));
+                }
+            }
+        }
+        // свіжіші знімки першими: де тайли перекриваються, береться новіший
+        pairs.sort_by(|a, b| b.1.after.date.cmp(&a.1.after.date));
+        let (sources, meta): (Vec<_>, Vec<_>) = pairs.into_iter().unzip();
+        Ok((RasterSet { sources }, meta))
     }
 
     /// Лінії й ділянки з OpenStreetMap (`terrain.geojson` після `oversize maps import`).
@@ -322,6 +382,11 @@ impl Terrain {
         } else {
             self.moisture.values(pts)?
         };
+        let ch = if self.changes.is_empty() {
+            vec![None; pts.len()]
+        } else {
+            self.changes.values_src(pts)?
+        };
         Ok((0..pts.len())
             .map(|i| TerrainCell {
                 class: lc[i].and_then(|v| LandClass::from_code(v as u8)),
@@ -331,6 +396,14 @@ impl Terrain {
                     months: se[i].filter(|v| *v <= 12.0).map(|v| v as u8),
                 },
                 ndmi: mo[i].filter(|v| (-1.0..=1.0).contains(v)),
+                change: ch[i].and_then(|(v, si)| {
+                    let m = &self.change_meta[si];
+                    ChangeKind::from_code(v as u8).map(|kind| ChangeInfo {
+                        kind,
+                        before: m.before.date.clone(),
+                        after: m.after.date.clone(),
+                    })
+                }),
             })
             .collect())
     }
@@ -348,6 +421,12 @@ impl Terrain {
         }
         if !self.moisture.is_empty() {
             v.push(a::SENTINEL2.to_string());
+        }
+        // підпис береться з опису файлу змін: там роки справжніх знімків (або позначка демо-даних)
+        for s in self.change_meta.iter().flat_map(|m| m.attribution.iter()) {
+            if !v.contains(s) {
+                v.push(s.clone());
+            }
         }
         if self.obstacles.iter().any(|o| o.source == "OpenStreetMap") {
             v.push(a::OSM.to_string());
@@ -374,6 +453,17 @@ impl Terrain {
             v.push(format!(
                 "вологість NDMI: {}",
                 self.moisture.names().join(", ")
+            ));
+        }
+        if !self.change_meta.is_empty() {
+            let list: Vec<String> = self
+                .change_meta
+                .iter()
+                .map(|m| format!("{} ({} → {})", m.tile, m.before.date, m.after.date))
+                .collect();
+            v.push(format!(
+                "зміни після 2021 за Sentinel-2: {}",
+                list.join(", ")
             ));
         }
         if !self.obstacles.is_empty() {
@@ -460,6 +550,7 @@ mod tests {
                 months,
             },
             ndmi,
+            change: None,
         };
         assert!(matches!(
             p.passability(&cell(LandClass::Crop, Some(0), Some(0), None)),
@@ -480,6 +571,25 @@ mod tests {
         assert!(matches!(
             p.passability(&TerrainCell::default()),
             Passability::Blocked(_)
+        ));
+        // луки, де свіжий знімок показав знищену рослинність, — непроїзно, з датою знімка
+        let mut changed = cell(LandClass::Grass, None, None, None);
+        changed.change = Some(ChangeInfo {
+            kind: ChangeKind::VegetationLoss,
+            before: "2021-08-15".into(),
+            after: "2025-08-31".into(),
+        });
+        match p.passability(&changed) {
+            Passability::Blocked(r) => assert!(
+                r.contains("2025-08-31") && r.contains("могло змінитися"),
+                "{r}"
+            ),
+            other => panic!("{other:?}"),
+        }
+        changed.change.as_mut().unwrap().kind = ChangeKind::Unchanged;
+        assert!(matches!(
+            p.passability(&changed),
+            Passability::Conditional { .. }
         ));
         assert!(matches!(
             p.passability(&cell(LandClass::Wetland, None, None, None)),

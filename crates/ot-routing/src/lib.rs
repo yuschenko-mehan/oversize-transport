@@ -180,6 +180,9 @@ pub struct RoutePlan {
     pub edges: Vec<usize>,
 }
 
+/// Назва «місцевість змінилася після 2021» у списку споруд.
+pub const CHANGED: &str = "місцевість змінилася після 2021";
+
 /// Підсумок по місцевості вздовж маршруту.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct TerrainReport {
@@ -192,6 +195,8 @@ pub struct TerrainReport {
     pub flood_km: f64,
     pub forest_tight_km: f64,
     pub unpaved_field_km: f64,
+    /// Ділянок, де місцевість на дорозі чи обабіч змінилася після 2021 року (за свіжим знімком).
+    pub changed_sections: usize,
     /// Чого на цих даних не видно.
     pub limits: Vec<String>,
 }
@@ -237,6 +242,8 @@ struct EdgeEval {
     flood: f32,
     forest_tight: f32,
     field_unpaved: bool,
+    /// Зміна місцевості після 2021 року на дорозі чи обабіч: метри й перша зміна.
+    changed: Option<(f32, LatLon, ot_maps::terrain::ChangeInfo)>,
 }
 
 pub struct Planner<'a> {
@@ -355,6 +362,7 @@ impl<'a> Planner<'a> {
         }
         let (mut canopy, mut soft_shoulder, mut flood, mut forest_tight, mut field_unpaved) =
             (None, 0.0, 0.0, 0.0, false);
+        let mut changed = None;
         let mut extra_m = 0.0;
         if let Some(r) = rs.filter(|r| r.samples > 0) {
             // крони над дорогою: на 10 м вісь дороги в лісі видно як «ліс», коли крони змикаються
@@ -368,6 +376,12 @@ impl<'a> Planner<'a> {
                 extra_m += o.canopy_penalty_m;
                 if o.block_unknown_clearance {
                     blocked.push(BlockReason::UnknownClearance);
+                }
+            }
+            if r.changed_m >= 40.0 {
+                if let Some((at, ch)) = &r.changed_at {
+                    factor *= 1.1;
+                    changed = Some((r.changed_m, *at, ch.clone()));
                 }
             }
             if !a.paved && (r.centre_wet >= 0.2 || r.centre_wet_m >= 30.0 || r.ndmi_wet >= 0.3) {
@@ -418,6 +432,7 @@ impl<'a> Planner<'a> {
             flood,
             forest_tight,
             field_unpaved,
+            changed,
         }
     }
 
@@ -545,6 +560,8 @@ impl<'a> Planner<'a> {
         let mut dsm_steep = 0usize;
         let mut tr = TerrainReport::default();
         let mut canopy_run: Option<(usize, f32)> = None;
+        let mut changed_run: Option<(usize, f32)> = None;
+        let mut changed_start = from;
         let mut canopy_start = from;
         let dsm = self.dem.is_some_and(|d| d.is_surface_model());
         let need = c.height_m + o.height_margin_m;
@@ -591,6 +608,34 @@ impl<'a> Planner<'a> {
             tr.flood_km += ev.flood as f64 / 1000.0;
             tr.forest_tight_km += ev.forest_tight as f64 / 1000.0;
             tr.unpaved_field_km += km * ev.field_unpaved as u8 as f64;
+            match &ev.changed {
+                Some((metres, at, ch)) => {
+                    let total = match changed_run {
+                        Some((i, m))
+                            if structures.len() == i + 1 && structures[i].road == a.name =>
+                        {
+                            structures.pop();
+                            m + metres
+                        }
+                        _ => {
+                            tr.changed_sections += 1;
+                            changed_start = *at;
+                            *metres
+                        }
+                    };
+                    structures.push(StructureOnRoute {
+                        kind: CHANGED.into(),
+                        road: a.name.clone(),
+                        location: changed_start,
+                        detail: format!(
+                            "на ≈{total:.0} м на дорозі чи обабіч: {}; дорогу, узбіччя й міст могло пошкодити — огляд перед рейсом",
+                            ch.describe()
+                        ),
+                    });
+                    changed_run = Some((structures.len() - 1, total));
+                }
+                None => changed_run = None,
+            }
             match ev.canopy {
                 Some((_, metres, at)) => {
                     // суміжні ділянки під кронами на тій самій дорозі — один запис
@@ -764,6 +809,18 @@ impl<'a> Planner<'a> {
                     warnings.push(format!(
                         "{} ділянок, де за супутниковою картою крони дерев змикаються над дорогою: перед кожною замір висоти лідаром; низькі гілки з космосу не видно, модель рельєфу Copernicus показує лише верх крон",
                         tr.canopy_sections
+                    ));
+                }
+                if tr.changed_sections > 0 {
+                    let dates: Vec<String> = terr
+                        .change_meta
+                        .iter()
+                        .map(|m| m.after.date.clone())
+                        .collect();
+                    warnings.push(format!(
+                        "{} ділянок, де за свіжими знімками Sentinel-2 ({}) місцевість на дорозі чи обабіч змінилася після 2021 року (вирубка, пожежа, знищена рослинність, нова чи зникла вода): перевірити, могло змінитися",
+                        tr.changed_sections,
+                        dates.join(", ")
                     ));
                 }
                 if tr.overhead_sections > 0 {
@@ -1334,6 +1391,96 @@ mod tests {
             )
             .unwrap();
         assert!(r0.access.is_empty() && r0.terrain.is_none());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn changes_after_2021_are_flagged_with_date() {
+        let (dir, _) = terrain_fixture("changes");
+        // вигадана зміна (як після `oversize maps changes`): знищена рослинність уздовж дороги
+        // і на прямому шляху до майданчика; сітка 0,0005° у градусах
+        std::fs::create_dir_all(dir.join("changes")).unwrap();
+        let mut rows = Vec::new();
+        for r in 0..20 {
+            let lat = 50.44 - (r as f64 + 0.5) * 0.0005;
+            let row: Vec<&str> = (0..40)
+                .map(|c| {
+                    let lon = 30.22 + (c as f64 + 0.5) * 0.0005;
+                    if (30.2255..30.2300).contains(&lon) && (50.4375..50.4395).contains(&lat) {
+                        "20"
+                    } else {
+                        "1"
+                    }
+                })
+                .collect();
+            rows.push(row.join(" "));
+        }
+        std::fs::write(
+            dir.join("changes/test.asc"),
+            format!(
+                "ncols 40\nnrows 20\nxllcorner 30.22\nyllcorner 50.43\ncellsize 0.0005\nNODATA_value 0\n{}\n",
+                rows.join("\n")
+            ),
+        )
+        .unwrap();
+        let scene = |id: &str, date: &str| serde_json::json!({"id": id, "date": date, "cloud_pct": 0.0, "scale": 0.0001, "offset": 0.0});
+        std::fs::write(
+            dir.join("changes/test.json"),
+            serde_json::json!({
+                "tile": "тест", "before": scene("A", "2021-08-15"), "after": scene("B", "2025-08-31"),
+                "thresholds": ot_maps::changes::Thresholds::default(), "counts": {}, "unknown_cells": 0,
+                "attribution": [ot_maps::changes::sentinel_attribution("2021-08-15", "2025-08-31")]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let terrain = Terrain::load_dir(&dir, None).unwrap();
+        assert_eq!(terrain.change_meta.len(), 1);
+        let t = r#"{"type":"FeatureCollection","features":[
+          {"type":"Feature","properties":{"name":"Польова"},"geometry":{"type":"LineString","coordinates":[[30.2240,50.4390],[30.2315,50.4385]]}}
+        ]}"#;
+        let roads = RoadNetwork::from_features(&parse(t).unwrap().0);
+        let hz = HazardIndex::empty(LatLon::new(50.43, 30.23));
+        let p = Planner::new(&roads, &hz, None).with_terrain(&terrain);
+        let r = p
+            .plan(
+                LatLon::new(50.4390, 30.2240),
+                LatLon::new(50.4385, 30.2315),
+                &light_convoy(4.0),
+                &RoutingOptions::default(),
+            )
+            .unwrap();
+        let st = r
+            .structures
+            .iter()
+            .find(|s| s.kind == CHANGED)
+            .expect("зміна на маршруті");
+        assert!(
+            st.detail.contains("2025-08-31") && st.detail.contains("могло змінитися"),
+            "{}",
+            st.detail
+        );
+        assert!(r
+            .warnings
+            .iter()
+            .any(|w| w.contains("Sentinel-2 (2025-08-31)")));
+        assert!(r
+            .attribution
+            .iter()
+            .any(|a| a.contains("Copernicus Sentinel data (2021, 2025)")));
+        assert_eq!(r.terrain.as_ref().unwrap().changed_sections, 1);
+        // під'їзд з дороги не йде через змінену ділянку
+        let c = light_convoy(4.0);
+        let o = RoutingOptions::default();
+        let from = LatLon::new(50.4385, 30.2250);
+        let to = LatLon::new(50.4352, 30.2365);
+        let acc = offroad::plan_access(&terrain, None, &hz, from, to, &c, &o, "тест");
+        if let Ok(a) = acc {
+            for p in &a.polyline[1..] {
+                let cell = terrain.cell(p).unwrap();
+                assert!(cell.change.is_none_or(|ch| !ch.kind.is_change()), "{p:?}");
+            }
+        }
         std::fs::remove_dir_all(&dir).ok();
     }
 }

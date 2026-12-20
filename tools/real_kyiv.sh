@@ -14,6 +14,11 @@ DATA="${OT_DATA_DIR:-data/real}"
 BIN="cargo run --release --quiet --bin oversize --"
 
 $BIN maps fetch --area kyiv --dir "$DATA" "$@"
+# зміни після 2021 за свіжими знімками Sentinel-2 (≈ 360 МБ завантаження на тайл, після обробки видаляються):
+#   OT_CHANGES=1 tools/real_kyiv.sh
+if [ "${OT_CHANGES:-0}" = 1 ] && [ -d "$DATA/landcover" ]; then
+  $BIN maps changes --area kyiv --dir "$DATA"
+fi
 
 if [ -f "$DATA/osm/ukraine-latest.osm.pbf" ]; then
   $BIN maps import --osm "$DATA/osm/ukraine-latest.osm.pbf" --area kyiv --out "$DATA/kyiv"

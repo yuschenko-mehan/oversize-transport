@@ -8,7 +8,7 @@ use ot_maps::{RoadNetwork, Terrain};
 
 /// Частки довжини ребра (0…1), метри й перше місце кожної ознаки. На довгому ребрі важливі й метри:
 /// 150 м болота на 10-кілометровому відрізку — мала частка, але реальне м'яке узбіччя.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Roadside {
     /// На осі дороги клас «ліс»: на 10 м це означає, що крони змикаються над дорогою.
     pub canopy: f32,
@@ -33,6 +33,10 @@ pub struct Roadside {
     pub forest_both_m: f32,
     /// Де вперше трапилися крони над дорогою.
     pub canopy_at: Option<LatLon>,
+    /// Метри, де на дорозі чи обабіч свіжий знімок показав зміну після 2021 року.
+    pub changed_m: f32,
+    /// Перша така зміна: місце й що саме.
+    pub changed_at: Option<(LatLon, ot_maps::terrain::ChangeInfo)>,
 }
 
 /// Крок уздовж дороги, м.
@@ -92,6 +96,15 @@ pub fn analyze(
             o.centre_flood_m += f(flags[2]) * step;
             o.side_wet_m += f(flags[3]) * step;
             o.forest_both_m += f(flags[4]) * step;
+            let changed = [c, l, r]
+                .iter()
+                .find_map(|x| x.change.as_ref().filter(|ch| ch.kind.is_change()));
+            if let Some(ch) = changed {
+                o.changed_m += step;
+                if o.changed_at.is_none() {
+                    o.changed_at = Some((at, ch.clone()));
+                }
+            }
             o.field += matches!(cc, LandClass::Crop | LandClass::Grass) as u8 as f32;
             o.ndmi_wet += c.ndmi.is_some_and(|n| n >= policy.wet_ndmi) as u8 as f32;
         }

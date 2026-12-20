@@ -26,6 +26,50 @@ pub(crate) struct GeoRef {
     pub sx: f64,
     pub sy: f64,
     pub nodata: Option<f64>,
+    /// Метри UTM замість градусів (знімки Sentinel-2).
+    pub utm: Option<crate::utm::Utm>,
+}
+
+impl GeoRef {
+    /// Межі в градусах (для UTM — рамка, що охоплює всі кути й середини сторін).
+    pub fn bounds_deg(&self) -> BBox {
+        let (x1, y1) = (
+            self.x0 + self.width as f64 * self.sx,
+            self.y0 - self.height as f64 * self.sy,
+        );
+        match self.utm {
+            None => BBox {
+                west: self.x0,
+                north: self.y0,
+                east: x1,
+                south: y1,
+            },
+            Some(z) => {
+                let mut b = BBox {
+                    south: f64::MAX,
+                    west: f64::MAX,
+                    north: f64::MIN,
+                    east: f64::MIN,
+                };
+                for i in 0..=8 {
+                    let t = i as f64 / 8.0;
+                    for (x, y) in [
+                        (self.x0 + t * (x1 - self.x0), self.y0),
+                        (self.x0 + t * (x1 - self.x0), y1),
+                        (self.x0, self.y0 + t * (y1 - self.y0)),
+                        (x1, self.y0 + t * (y1 - self.y0)),
+                    ] {
+                        let p = z.inverse(x, y);
+                        b.south = b.south.min(p.lat);
+                        b.north = b.north.max(p.lat);
+                        b.west = b.west.min(p.lon);
+                        b.east = b.east.max(p.lon);
+                    }
+                }
+                b
+            }
+        }
+    }
 }
 
 pub(crate) fn georef<R: std::io::Read + std::io::Seek>(
@@ -52,14 +96,21 @@ pub(crate) fn georef<R: std::io::Read + std::io::Seek>(
             .find(|e| e.len() == 4 && e[0] == k && e[1] == 0)
             .map(|e| e[3])
     };
-    // 1024 GTModelType: 2 — географічні координати; 1 — проєкція (не підтримується)
+    // 1024 GTModelType: 2 — географічні координати; 1 — проєкція (підтримується лише UTM WGS84)
+    let mut utm = None;
     if key(1024) == Some(1) {
-        return Err(terr(
-            path,
-            "координати в проєкції; потрібні градуси WGS84 (gdalwarp -t_srs EPSG:4326)",
-        ));
-    }
-    if let Some(gcs) = key(2048) {
+        let code = key(3072).map(u32::from);
+        utm = code.and_then(crate::utm::Utm::from_epsg);
+        if utm.is_none() {
+            return Err(terr(
+                path,
+                format!(
+                    "координати в проєкції EPSG:{}; потрібні градуси WGS84 або UTM WGS84 (gdalwarp -t_srs EPSG:4326)",
+                    code.map(|c| c.to_string()).unwrap_or_else(|| "?".into())
+                ),
+            ));
+        }
+    } else if let Some(gcs) = key(2048) {
         if gcs != 4326 && gcs != 32767 {
             return Err(terr(
                 path,
@@ -88,6 +139,7 @@ pub(crate) fn georef<R: std::io::Read + std::io::Seek>(
         sx,
         sy,
         nodata,
+        utm,
     })
 }
 
@@ -220,12 +272,7 @@ impl<R: std::io::Seek> std::io::Seek for PaletteAsGray<R> {
 pub fn bounds(path: &Path) -> Result<BBox> {
     let mut d = open(path)?;
     let g = georef(path, &mut d)?;
-    Ok(BBox {
-        west: g.x0,
-        north: g.y0,
-        east: g.x0 + g.width as f64 * g.sx,
-        south: g.y0 - g.height as f64 * g.sy,
-    })
+    Ok(g.bounds_deg())
 }
 
 pub(crate) fn to_f32(r: DecodingResult) -> Option<Vec<f32>> {
@@ -244,6 +291,12 @@ pub(crate) fn to_f32(r: DecodingResult) -> Option<Vec<f32>> {
 pub fn read(path: &Path, bbox: Option<&BBox>) -> Result<Dem> {
     let mut d = open(path)?;
     let g = georef(path, &mut d)?;
+    if g.utm.is_some() {
+        return Err(terr(
+            path,
+            "рельєф у метрах UTM; потрібні градуси WGS84 (gdalwarp -t_srs EPSG:4326)",
+        ));
+    }
     // вікно в клітинках, з запасом в одну клітинку
     let (c0, c1, r0, r1) = match bbox {
         Some(b) => {

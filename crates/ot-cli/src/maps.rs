@@ -286,6 +286,14 @@ pub fn cmd_terrain_probe(root: &Path, obstacles: Option<&Path>, points: &[LatLon
             _ => String::new(),
         };
         let ndmi = c.ndmi.map(|n| format!("; NDMI {n:.2}")).unwrap_or_default();
+        let ndmi = match &c.change {
+            Some(ch) if ch.kind.is_change() => format!("{ndmi}; змінилося після 2021"),
+            Some(ch) => format!("{ndmi}; без помітних змін за знімком {}", ch.after),
+            None if !t.changes.is_empty() => {
+                format!("{ndmi}; зміни невідомі (хмари чи поза знімками)")
+            }
+            None => ndmi,
+        };
         let pass = match policy.passability(&c) {
             ot_maps::Passability::Blocked(r) => format!("непроїзно: {r}"),
             ot_maps::Passability::Conditional { note, .. } => format!("умовно: {note}"),
@@ -396,5 +404,180 @@ pub fn cmd_dem_probe(dem: &Path, points: &[LatLon]) -> Result<()> {
     if let Some(a) = dem_attribution(&d) {
         println!("  {a}");
     }
+    Ok(())
+}
+
+/// Знімки Sentinel-2 L2A у відкритому сховищі AWS (Element 84, Registry of Open Data), без облікового запису.
+pub const S2_BUCKET: &str = "https://sentinel-cogs.s3.us-west-2.amazonaws.com";
+
+fn get_text(url: &str) -> Result<String> {
+    agent()
+        .get(url)
+        .call()
+        .map_err(|e| Error::invalid(format!("{url}: {e}")))?
+        .body_mut()
+        .read_to_string()
+        .map_err(|e| Error::invalid(format!("{url}: {e}")))
+}
+
+/// Кандидат-знімок: (оцінка — хмари + порожні клітинки, %, опис STAC).
+type Candidate = (f64, serde_json::Value);
+
+/// Безхмарні знімки тайла за місяці `months` року `year`, найкращі першими.
+fn s2_candidates(tile: &str, year: i32, months: &[u32]) -> Result<Vec<Candidate>> {
+    let (zone, rest) = tile.split_at(2);
+    let (band, sq) = rest.split_at(1);
+    let zone: u32 = zone
+        .parse()
+        .map_err(|_| Error::invalid(format!("тайл {tile}: очікую на кшталт 36UUA")))?;
+    let mut out = Vec::new();
+    for m in months {
+        let prefix = format!("sentinel-s2-l2a-cogs/{zone}/{band}/{sq}/{year}/{m}/");
+        let xml = get_text(&format!(
+            "{S2_BUCKET}/?list-type=2&delimiter=/&prefix={prefix}"
+        ))?;
+        for part in xml.split("<Prefix>").skip(1) {
+            let p = part.split("</Prefix>").next().unwrap_or("");
+            if !p.ends_with("_L2A/") {
+                continue;
+            }
+            let id = p.trim_end_matches('/').rsplit('/').next().unwrap_or("");
+            let item: serde_json::Value =
+                serde_json::from_str(&get_text(&format!("{S2_BUCKET}/{p}{id}.json"))?)?;
+            let pr = &item["properties"];
+            let score = pr["eo:cloud_cover"].as_f64().unwrap_or(100.0)
+                + pr["s2:nodata_pixel_percentage"].as_f64().unwrap_or(100.0);
+            out.push((score, item));
+        }
+    }
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    Ok(out)
+}
+
+/// Завантажити канали B8A, B12 і SCL знімка в кеш.
+fn s2_download(
+    item: &serde_json::Value,
+    cache: &Path,
+    force: bool,
+) -> Result<ot_maps::changes::Scene> {
+    let id = item["id"].as_str().unwrap_or("scene").to_string();
+    let dir = cache.join(&id);
+    let date = item["properties"]["datetime"]
+        .as_str()
+        .unwrap_or("")
+        .get(..10)
+        .unwrap_or("")
+        .to_string();
+    let mut paths = Vec::new();
+    for (asset, name) in [
+        ("nir08", "B8A.tif"),
+        ("swir22", "B12.tif"),
+        ("scl", "SCL.tif"),
+    ] {
+        let href = item["assets"][asset]["href"]
+            .as_str()
+            .ok_or_else(|| Error::invalid(format!("{id}: немає каналу {asset}")))?;
+        if !href.starts_with(S2_BUCKET) {
+            return Err(Error::invalid(format!(
+                "{id}: канал {asset} поза сховищем Sentinel-2 — не завантажую"
+            )));
+        }
+        let p = dir.join(name);
+        download(href, &p, force)?;
+        paths.push(p);
+    }
+    let rb = &item["assets"]["nir08"]["raster:bands"][0];
+    Ok(ot_maps::changes::Scene {
+        id,
+        date,
+        cloud_pct: item["properties"]["eo:cloud_cover"].as_f64(),
+        nir: paths[0].clone(),
+        swir2: paths[1].clone(),
+        scl: paths[2].clone(),
+        scale: rb["scale"].as_f64().unwrap_or(1e-4),
+        offset: rb["offset"].as_f64().unwrap_or(0.0),
+        offset_checked: false,
+    })
+}
+
+/// `oversize maps changes`: свіжі знімки Sentinel-2 і пошук змін відносно карти покриву 2021 року.
+#[allow(clippy::too_many_arguments)]
+pub fn cmd_changes(
+    area: &BBox,
+    dir: &Path,
+    tiles: Option<&str>,
+    before: i32,
+    after: i32,
+    months: &[u32],
+    keep: bool,
+    force: bool,
+) -> Result<()> {
+    use ot_maps::changes::{detect, tiles_for, Thresholds};
+    let landcover = ot_maps::raster::RasterSet::load_dir(&dir.join("landcover"), None, Some(area))?;
+    if landcover.is_empty() {
+        return Err(Error::NotFound(format!(
+            "у {} немає карти покриву WorldCover — спершу: oversize maps fetch --satellite-only",
+            dir.join("landcover").display()
+        )));
+    }
+    let list: Vec<String> = match tiles {
+        Some(t) => t.split(',').map(|s| s.trim().to_uppercase()).collect(),
+        None => tiles_for(area),
+    };
+    println!(
+        "Тайли Sentinel-2: {} ({}); знімки «до» — {before}, «після» — {after}, місяці {months:?}",
+        list.len(),
+        list.join(", ")
+    );
+    let cache = dir.join("s2cache");
+    let out_dir = dir.join("changes");
+    for tile in &list {
+        println!("━ {tile}");
+        let pick = |year: i32| -> Result<Option<serde_json::Value>> {
+            let c = s2_candidates(tile, year, months)?;
+            Ok(c.into_iter().next().filter(|c| c.0 < 30.0).map(|c| c.1))
+        };
+        let (Some(b), Some(a)) = (pick(before)?, pick(after)?) else {
+            println!("  немає безхмарних знімків за ці місяці — пропускаю");
+            continue;
+        };
+        let sb = s2_download(&b, &cache, force)?;
+        let sa = s2_download(&a, &cache, force)?;
+        println!(
+            "  до: {} ({}, хмари {:.1}%); після: {} ({}, хмари {:.1}%)",
+            sb.id,
+            sb.date,
+            sb.cloud_pct.unwrap_or(0.0),
+            sa.id,
+            sa.date,
+            sa.cloud_pct.unwrap_or(0.0)
+        );
+        let out = out_dir.join(format!("{tile}_{}_{}.tif", sb.date, sa.date));
+        let t = std::time::Instant::now();
+        let meta = detect(tile, &sb, &sa, &landcover, &out, &Thresholds::default())?;
+        let km2 = |n: u64| n as f64 * 400.0 / 1e6;
+        for (k, n) in &meta.counts {
+            if k != "Unchanged" {
+                println!("  {k}: {:.2} км²", km2(*n));
+            }
+        }
+        println!(
+            "  невідомо (хмари, тіні, поза знімком): {:.0} км²; {} за {:.0} с",
+            km2(meta.unknown_cells),
+            out.display(),
+            t.elapsed().as_secs_f64()
+        );
+        if !keep {
+            for s in [&sb, &sa] {
+                std::fs::remove_dir_all(cache.join(&s.id)).ok();
+            }
+        }
+    }
+    std::fs::create_dir_all(&out_dir)?;
+    std::fs::write(
+        out_dir.join("ATTRIBUTION.md"),
+        "# Зміни місцевості\n\nContains modified Copernicus Sentinel data (Sentinel-2 L2A, Element 84 / AWS Open Data).\n\
+         Порівняння з картою ESA WorldCover 2021 (CC BY 4.0). Це лише привід перевірити місце: «могло змінитися».\n",
+    )?;
     Ok(())
 }

@@ -9,9 +9,9 @@
 * Мета: система на Rust для великогабаритних і великовагових перевезень з бази в Києві по Україні й за кордон.
 * Стан на 20.12.2026: перша робоча версія, паралельний Писар, справжні офлайн-карти (імпорт OpenStreetMap, рельєф Copernicus DEM),
   спільні позначки водіїв і профілі рацій (`ot-community`), супутникові карти місцевості (ESA WorldCover, JRC Global Surface Water,
-  рови з OSM, сітки й крони над дорогою, під'їзд полем), мультимодальні маршрути (`ot-multimodal`: дорога, залізниця, вода,
-  перевантаження, ЛЕП і мости на всіх ділянках).
-  `cargo build`, `cargo test` (147 тестів) і `cargo clippy --workspace --all-targets` проходять без зауважень.
+  рови з OSM, сітки й крони над дорогою, під'їзд полем, зміни після 2021 за свіжими знімками Sentinel-2), мультимодальні
+  маршрути (`ot-multimodal`: дорога, залізниця, вода, перевантаження, ЛЕП і мости на всіх ділянках).
+  `cargo build`, `cargo test` (154 тести) і `cargo clippy --workspace --all-targets` проходять без зауважень.
 
 ## Головне правило безпеки (не послаблювати)
 
@@ -30,7 +30,7 @@
 | `ot-core` | вантаж, автопоїзд, осі, координати, одиниці, мова |
 | `ot-rules` | правила країн як JSON у `crates/ot-rules/jurisdictions/` (UA, PL, GENERIC) + мова умов |
 | `ot-perception` | лідар/камера: земля, ухили, насипи, окопи, ліс, дроти, коридор; трейт `InferenceBackend` для ШІ |
-| `ot-maps` | імпорт OSM (`osm`: PBF/XML → roads.geojson + landmarks.geojson + terrain.geojson, ЛЕП, проїзди під мостами, області, рови/насипи/окопи, сітки над дорогою), GeoJSON, дорожній граф з обмеженнями (`apply_overhead_marks`), рельєф (`dem`, `geotiff`: Copernicus GLO-30, ESRI ASCII; `DemSet`, трейт `ElevationModel`), великі растри плитками на вимогу (`raster`, палітрові GeoTIFF), залізниця й водні шляхи (`rail`, `water`, загальний граф `graph`), точки перевантаження (`terminals`), перешкоди над шляхом (`overhead`), їх імпорт з OSM (`osm_modes`), місцевість (`terrain`: WorldCover, JRC, NDMI, `OffroadPolicy`, `LIMITS_UK`), `attribution` |
+| `ot-maps` | імпорт OSM (`osm`: PBF/XML → roads.geojson + landmarks.geojson + terrain.geojson, ЛЕП, проїзди під мостами, області, рови/насипи/окопи, сітки над дорогою), GeoJSON, дорожній граф з обмеженнями (`apply_overhead_marks`), рельєф (`dem`, `geotiff`: Copernicus GLO-30, ESRI ASCII; `DemSet`, трейт `ElevationModel`), великі растри плитками на вимогу (`raster`, палітрові GeoTIFF, UTM через `utm`), зміни після 2021 (`changes`: Sentinel-2 dNBR і вода SCL, тайли MGRS), залізниця й водні шляхи (`rail`, `water`, загальний граф `graph`), точки перевантаження (`terminals`), перешкоди над шляхом (`overhead`), їх імпорт з OSM (`osm_modes`), місцевість (`terrain`: WorldCover, JRC, NDMI, `OffroadPolicy`, `LIMITS_UK`), `attribution` |
 | `ot-hazards` | мінні та інші небезпечні зони |
 | `ot-multimodal` | порівняння варіантів «лише дорога / через залізницю / через воду / змішаний»: вагони й судна з паспортів (`vehicles`), габарит навантаження й контактна мережа (`rules/*.json`), перевантаження краном, рампою чи ро-ро, перешкоди над шляхом на всіх ділянках (`overhead`), план дозволів для кожного варіанта, звіт (`report`) |
 | `ot-routing` | маршрут з габаритами, поворотами, ухилами, виключенням зон; `roadside` — узбіччя, заплави, крони над дорогою; `offroad` — під'їзд поза дорогою (A* по сітці 10 м) |
@@ -52,7 +52,7 @@ cargo run --bin oversize -- demo          # результати в out/demo (у
 cargo run --bin oversize -- --help
 python3 tools/gen_demo_data.py data       # перегенерувати демо-дані
 tools/real_kyiv.sh                        # справжні карти Київщини: fetch → import → route → localize-sim → demo --real
-cargo run --bin oversize -- maps --help   # fetch (OSM, DEM, WorldCover, JRC), import, terrain-probe, dem-probe
+cargo run --bin oversize -- maps --help   # fetch (OSM, DEM, WorldCover, JRC), changes (Sentinel-2), import, terrain-probe, dem-probe
 # маршрут із супутниковими шарами: --terrain data/real --obstacles data/real/kyiv/terrain.geojson --overhead-marks сітки.geojson
 python3 tools/gen_multimodal_demo.py      # демо-світ дорога + залізниця + Дніпро в data/multimodal (вигаданий)
 cargo run --bin oversize -- multimodal --help   # порівняння дорога / залізниця / вода з перевантаженнями
@@ -77,6 +77,10 @@ cargo run --bin oversize -- maps import-modes --osm …pbf --area kyiv --out dat
   не позначаються безпечними; кожен звіт з місцевістю містить `ot_maps::terrain::LIMITS_UK` (що на цих даних не видно: рови,
   окопи, вирви, руйнування після 2022 року) і попередження про міни. Тайли WorldCover/JRC — у `data/real/landcover`, `data/real/water`,
   не в git; у тестах лише вирізки заплави Ірпеня 240×360 і 80×120 з атрибуцією.
+* Зміни після 2021 (`oversize maps changes`) — лише «перевірити, могло змінитися» з датою знімка, ніколи не «безпечно»;
+  змінене місце непроїзне для під'їзду поза дорогою. Офсет +1000 у значеннях Sentinel-2 перевіряється за самими даними
+  (`changes::check_offset`): описи STAC у сховищі не завжди збігаються з файлами, а хибний офсет дає сотні км² «вирубок».
+  Не брати знімки Google, Bing, Яндекса (умови, санкції) і Maxar Open Data (некомерційна ліцензія).
 * Крони над дорогою (вісь дороги в класі «ліс») і антидронові сітки — як міст без висоти: у список споруд з «заміряти лідаром»,
   штраф, виключення в `block_unknown_clearance`. Сітки з космосу не видно — головне джерело позначки `--overhead-marks`
   (`height_m`, якщо виміряно) і, лише з `route --community`, позначки водіїв (`community::overhead_marks`: висота лише з точних
@@ -126,8 +130,9 @@ cargo run --bin oversize -- maps import-modes --osm …pbf --area kyiv --out dat
 * Навчити або підібрати моделі сегментації для лідара й камер і реалізувати `InferenceBackend` через ONNX Runtime (`ort`).
 * Прокласти маршрут на повному витягу OSM Київщини й звірити споруди з реальністю (в середовищі розробки Geofabrik недоступний).
 * Модель землі (DTM) замість DSM для ухилів, коли з'явиться відкрита DTM для України; моделювання масштабу коліс в EKF.
-* Свіжіша карта покриву (WorldCover 2021 — до війни): оновлення з Sentinel-2 своїми силами або нова версія, коли вийде;
-  читання Sentinel-2 в UTM напряму (зараз NDMI потрібен уже в градусах WGS84).
+* Свіжіша карта покриву (WorldCover 2021 — до війни): зараз лише пошук змін за Sentinel-2; можна додати відкриту
+  карту Esri/Impact Observatory 2017–2024 (CC BY 4.0) і NDMI напряму з каналів Sentinel-2.
+* Перевірити знайдені зміни на тайлі Києва на місці й підібрати пороги; прогнати `maps changes` для всієї Київщини.
 * Позначки сіток і низьких гілок від водіїв (лідар → `overhead_marks.geojson`) після кожного рейсу.
 * Розписати категорії дозволів Польщі й додати інші країни за маршрутом.
 * Залізниця й вода на справжніх даних: `maps import-modes` на повному витягу OSM, висоти контактного проводу й габарити споруд
