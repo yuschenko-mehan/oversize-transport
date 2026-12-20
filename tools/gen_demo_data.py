@@ -72,4 +72,73 @@ for r in range(nr):
 with open(os.path.join(out, "dem_demo.asc"), "w") as f:
     f.write(f"ncols {nc}\nnrows {nr}\nxllcorner {x0}\nyllcorner {y0}\ncellsize {cell}\nNODATA_value -9999\n")
     f.write("\n".join(rows) + "\n")
+
+# ---- ДЕМО-місцевість біля місця призначення (як після `oversize maps fetch --satellite-only`) ----
+# Коди класів як в ESA WorldCover: 10 ліс, 30 луки, 40 рілля, 50 забудова, 80 вода, 90 болото.
+# Усе вигадано: це не справжня карта покриву.
+tdir = os.path.join(out, "terrain_demo")
+for sub in ("landcover", "water"):
+    os.makedirs(os.path.join(tdir, sub), exist_ok=True)
+tx0, ty0, dx, dy, tnc, tnr = 30.06, 49.77, 0.00035, 0.00025, 343, 280
+
+def m(dlat, dlon, lat):
+    return math.hypot(dlat * 111320, dlon * 111320 * math.cos(math.radians(lat)))
+
+def stream_lat(lon):
+    # струмок із заходу на схід, перетинає трасу Т-01 північніше міста
+    return 49.807 + 0.0015 * math.sin(lon * 300)
+
+lc_rows, oc_rows, se_rows = [], [], []
+for r in range(tnr):
+    lat = ty0 + (tnr - 1 - r + 0.5) * dy
+    lc, oc, se = [], [], []
+    for c in range(tnc):
+        lon = tx0 + (c + 0.5) * dx
+        code = 40
+        if math.sin(lat * 900) * math.cos(lon * 700) > 0.55:
+            code = 30
+        if m(lat - 49.800, lon - 30.110, lat) < 600:
+            code = 50                                   # містечко біля кінця маршруту
+        if 49.815 <= lat <= 49.830 and 30.110 <= lon <= 30.170:
+            code = 10                                   # ліс, крізь який ідуть траса й обхідна
+        if m(lat - 49.7935, lon - 30.1245, lat) < 150:
+            code = 10                                   # гай посеред поля
+        d = abs(lat - stream_lat(lon)) * 111320
+        o, mo = 0, 0
+        if d < 15:
+            code, o, mo = 80, 95, 12
+        elif d < 70:
+            code, o, mo = 90, 25, 3
+        elif d < 140:
+            o, mo = 8, 1
+        lc.append(str(code)); oc.append(str(o)); se.append(str(mo))
+    lc_rows.append(" ".join(lc)); oc_rows.append(" ".join(oc)); se_rows.append(" ".join(se))
+hdr = f"ncols {tnc}\nnrows {tnr}\nxllcorner {tx0}\nyllcorner {ty0}\ndx {dx}\ndy {dy}\nNODATA_value 0\n"
+open(os.path.join(tdir, "landcover", "landcover_demo.asc"), "w").write(hdr + "\n".join(lc_rows) + "\n")
+# у воді 0 — «не вода», тому NODATA тут 255, як у файлах JRC
+whdr = hdr.replace("NODATA_value 0", "NODATA_value 255")
+open(os.path.join(tdir, "water", "occurrence_demo.asc"), "w").write(whdr + "\n".join(oc_rows) + "\n")
+open(os.path.join(tdir, "water", "seasonality_demo.asc"), "w").write(whdr + "\n".join(se_rows) + "\n")
+
+def feat(props, geom):
+    props = dict(props, source=DEMO)
+    return {"type": "Feature", "properties": props, "geometry": geom}
+
+obstacles = [
+    feat({"kind": "рів / канава"}, {"type": "LineString", "coordinates": [[30.1185, 49.7975], [30.1185, 49.7870]]}),
+    feat({"kind": "насип"}, {"type": "LineString", "coordinates": [[30.1215, 49.7915], [30.1360, 49.7915]]}),
+]
+json.dump({"type": "FeatureCollection", "features": obstacles}, open(os.path.join(tdir, "obstacles_demo.geojson"), "w"), ensure_ascii=False, indent=1)
+marks = [
+    feat({"kind": "антидронова сітка", "date": "2026-12-20", "note": "ДЕМО: висоту не міряли"},
+         {"type": "Point", "coordinates": [30.4775, 50.135]}),
+    feat({"kind": "сітка", "height_m": 4.6, "date": "2026-12-19", "note": "ДЕМО: виміряно рулеткою"},
+         {"type": "LineString", "coordinates": [[30.175, 49.945], [30.165, 49.925]]}),
+]
+json.dump({"type": "FeatureCollection", "features": marks}, open(os.path.join(tdir, "overhead_marks_demo.geojson"), "w"), ensure_ascii=False, indent=1)
+open(os.path.join(tdir, "README.md"), "w").write(
+    "# ДЕМО-місцевість (вигадана)\n\n"
+    "Те саме розташування файлів, що й після `oversize maps fetch` для справжніх даних: `landcover/` (коди ESA WorldCover),\n"
+    "`water/` (`occurrence`, `seasonality` як у JRC Global Surface Water), `obstacles_demo.geojson` (як terrain.geojson з OSM),\n"
+    "`overhead_marks_demo.geojson` — власні позначки над дорогою (антидронові сітки). Усе вигадано для перевірки програми.\n")
 print("готово:", out)

@@ -79,6 +79,11 @@ pub fn run(
         writeln!(rep, "- {} — {:.1} км", l.road, l.length_m / 1000.0).ok();
     }
 
+    if data.join("terrain_demo/landcover").is_dir() {
+        println!("\n━━ 2б. Місцевість із супутника: узбіччя, крони, сітки, під'їзд полем ━━");
+        terrain_section(ui, data, &s, &ua, from, out, &mut rep)?;
+    }
+
     println!("\n━━ 3. Публіцист: дозволи й погодження ━━");
     let plan = ot_publicist::plan(&[(&ua, &a)]);
     for (n, &i) in plan.top3.iter().enumerate() {
@@ -261,6 +266,92 @@ pub fn run(
     Ok(())
 }
 
+/// Маршрут до майданчика поза дорогою з демо-місцевістю (коди як в ESA WorldCover, вода як у JRC).
+fn terrain_section(
+    ui: &Ui,
+    data: &Path,
+    s: &Shipment,
+    j: &ot_rules::Jurisdiction,
+    from: LatLon,
+    out: &Path,
+    rep: &mut String,
+) -> Result<()> {
+    let tdir = data.join("terrain_demo");
+    // будівельний майданчик посеред поля за ~1,5 км від кінця дороги
+    let site = LatLon::new(49.790, 30.128);
+    let mut w = load_world(
+        &data.join("roads_demo.geojson"),
+        Some(&data.join("hazards_demo.geojson")),
+        Some(&data.join("dem_demo.asc")),
+        from,
+        &[from, site],
+    )?;
+    w.attach(
+        &MapExtras {
+            terrain: Some(tdir.clone()),
+            obstacles: Some(tdir.join("obstacles_demo.geojson")),
+            overhead_marks: Some(tdir.join("overhead_marks_demo.geojson")),
+            community: false,
+        },
+        &[from, site],
+    )?;
+    let route = plan_route(&w, s, j, from, site)?;
+    print_route(ui, &route);
+    let dir = out.join("terrain");
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(
+        dir.join("marshrut_do_maidanchyka.geojson"),
+        serde_json::to_string_pretty(&route_geojson(&route))?,
+    )?;
+    std::fs::write(
+        dir.join("skhema_do_maidanchyka.svg"),
+        ot_documents::svg::route_svg(&route, Some(&w.hazards)),
+    )?;
+    writeln!(
+        rep,
+        "\n## Місцевість із супутника (демо)\n\nМаршрут до майданчика посеред поля: {:.1} км дорогами. Дані місцевості вигадані, у форматі ESA WorldCover і JRC.\n",
+        route.length_m / 1000.0
+    )
+    .ok();
+    for st in route
+        .structures
+        .iter()
+        .filter(|st| st.kind.contains("крони") || st.kind.contains("сітка"))
+    {
+        writeln!(rep, "- {} ({}): {}", st.kind, st.road, st.detail).ok();
+    }
+    for wmsg in route.warnings.iter().filter(|w| {
+        w.contains("узбіччя")
+            || w.contains("під водою")
+            || w.contains("крони")
+            || w.contains("сітк")
+    }) {
+        writeln!(rep, "- {wmsg}").ok();
+    }
+    for a in &route.access {
+        writeln!(
+            rep,
+            "\nПід'їзд поза дорогою ({}): {:.0} м, лише умовно. Місцевість: {}. Умови: {}.\n",
+            a.label,
+            a.length_m,
+            a.by_terrain
+                .iter()
+                .map(|(k, v)| format!("{k} {v:.0} м"))
+                .collect::<Vec<_>>()
+                .join(", "),
+            a.conditions.join("; ")
+        )
+        .ok();
+    }
+    if let Some(t) = &route.terrain {
+        writeln!(rep, "Чого на супутникових даних не видно:\n").ok();
+        for l in &t.limits {
+            writeln!(rep, "- {l}").ok();
+        }
+    }
+    Ok(())
+}
+
 /// Маршрут і навігація на справжніх даних з `oversize maps fetch` / `maps import`.
 fn real_section(
     ui: &Ui,
@@ -281,7 +372,19 @@ fn real_section(
     let from = LatLon::new(50.4501, 30.5234);
     let to = LatLon::new(49.7968, 30.1311);
     let route_file = if roads.exists() {
-        let w = load_world(&roads, None, dem.as_deref(), from, &[from, to])?;
+        let mut w = load_world(&roads, None, dem.as_deref(), from, &[from, to])?;
+        if dir.join("landcover").is_dir() {
+            let obstacles = dir.join("kyiv/terrain.geojson");
+            w.attach(
+                &MapExtras {
+                    terrain: Some(dir.to_path_buf()),
+                    obstacles: obstacles.exists().then_some(obstacles),
+                    overhead_marks: None,
+                    community: false,
+                },
+                &[from, to],
+            )?;
+        }
         println!("Доріг OSM у графі: {} ребер", w.roads.edges.len());
         let route = plan_route(&w, s, j, from, to)?;
         print_route(ui, &route);

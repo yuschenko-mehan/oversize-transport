@@ -4,7 +4,9 @@
 //! * [`osm`] — імпорт OpenStreetMap (`.osm.pbf`, `.osm`) в офлайн-формат системи з атрибутами для негабариту.
 //! * [`roads`] — дорожній граф з обмеженнями (висота, ширина, маса, мости, переїзди, ЛЕП).
 //! * [`dem`] — рельєф: ESRI ASCII Grid і GeoTIFF (Copernicus DEM GLO-30, SRTM), набір тайлів [`DemSet`].
-//! * [`attribution`] — ліцензійні вимоги OpenStreetMap (ODbL) і Copernicus DEM.
+//! * [`raster`] — великі растри, що читаються плитками на вимогу.
+//! * [`terrain`] — місцевість поза дорогою: покрив землі ESA WorldCover, вода JRC, вологість Sentinel-2, рови й насипи з OSM.
+//! * [`attribution`] — ліцензійні вимоги OpenStreetMap (ODbL), Copernicus DEM, ESA WorldCover, JRC.
 
 pub mod attribution;
 pub mod bbox;
@@ -12,9 +14,12 @@ pub mod dem;
 pub mod geojson;
 pub mod geotiff;
 pub mod osm;
+pub mod raster;
 pub mod roads;
+pub mod terrain;
 
 pub use bbox::BBox;
 pub use dem::{Dem, DemSet, ElevationModel};
 pub use geojson::{Feature, Geometry};
 pub use roads::{Edge, RoadAttrs, RoadNetwork};
+pub use terrain::{LandClass, OffroadPolicy, Passability, Terrain, TerrainCell};

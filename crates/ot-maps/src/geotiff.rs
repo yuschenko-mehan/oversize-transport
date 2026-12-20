@@ -1,6 +1,10 @@
-//! Читання рельєфу з GeoTIFF у градусах WGS84 (EPSG:4326): тайли Copernicus DEM GLO-30,
-//! SRTM і будь-які DEM після `gdal_translate -of GTiff`. Великі файли читаються частинами:
+//! Читання растрів GeoTIFF у градусах WGS84 (EPSG:4326): тайли Copernicus DEM GLO-30, SRTM,
+//! карти покриву ESA WorldCover і води JRC Global Surface Water. Великі файли читаються частинами:
 //! розпаковуються лише плитки, що потрапляють у потрібну ділянку.
+//!
+//! WorldCover і JRC зберігають коди класів з палітрою кольорів (Photometric = RGBPalette). Крейт `tiff`
+//! такі файли не відкриває, тому [`PaletteAsGray`] під час читання підміняє Photometric на «сірий»:
+//! значення клітинок (коди класів) лишаються ті самі, відкидається лише палітра для показу.
 
 use crate::bbox::BBox;
 use crate::dem::Dem;
@@ -13,18 +17,21 @@ fn terr(path: &Path, e: impl std::fmt::Display) -> Error {
     Error::invalid(format!("GeoTIFF {}: {e}", path.display()))
 }
 
-struct GeoRef {
-    width: usize,
-    height: usize,
+pub(crate) struct GeoRef {
+    pub width: usize,
+    pub height: usize,
     /// Лівий верхній кут лівої верхньої клітинки.
-    x0: f64,
-    y0: f64,
-    sx: f64,
-    sy: f64,
-    nodata: Option<f64>,
+    pub x0: f64,
+    pub y0: f64,
+    pub sx: f64,
+    pub sy: f64,
+    pub nodata: Option<f64>,
 }
 
-fn georef<R: std::io::Read + std::io::Seek>(path: &Path, d: &mut Decoder<R>) -> Result<GeoRef> {
+pub(crate) fn georef<R: std::io::Read + std::io::Seek>(
+    path: &Path,
+    d: &mut Decoder<R>,
+) -> Result<GeoRef> {
     let (w, h) = d.dimensions().map_err(|e| terr(path, e))?;
     let scale = d
         .get_tag_f64_vec(Tag::ModelPixelScaleTag)
@@ -84,9 +91,129 @@ fn georef<R: std::io::Read + std::io::Seek>(path: &Path, d: &mut Decoder<R>) -> 
     })
 }
 
-fn open(path: &Path) -> Result<Decoder<std::io::BufReader<std::fs::File>>> {
+pub(crate) type FileDecoder = Decoder<PaletteAsGray<std::io::BufReader<std::fs::File>>>;
+
+pub(crate) fn open(path: &Path) -> Result<FileDecoder> {
     let f = std::fs::File::open(path)?;
-    Decoder::new(std::io::BufReader::new(f)).map_err(|e| terr(path, e))
+    let r = PaletteAsGray::new(std::io::BufReader::new(f)).map_err(|e| terr(path, e))?;
+    Decoder::new(r).map_err(|e| terr(path, e))
+}
+
+/// Обгортка над файлом TIFF, яка показує палітрове зображення як сіре (Photometric 3 → 1).
+/// Байти пікселів не змінюються; змінюються лише два байти тегу в заголовку під час читання.
+pub struct PaletteAsGray<R> {
+    inner: R,
+    pos: u64,
+    patch: Option<(u64, [u8; 2])>,
+}
+
+impl<R: std::io::Read + std::io::Seek> PaletteAsGray<R> {
+    pub fn new(mut inner: R) -> std::io::Result<Self> {
+        use std::io::SeekFrom;
+        let patch = Self::find_palette_tag(&mut inner).unwrap_or(None);
+        inner.seek(SeekFrom::Start(0))?;
+        Ok(Self {
+            inner,
+            pos: 0,
+            patch,
+        })
+    }
+
+    /// Місце значення тегу Photometric (262) у першому IFD, якщо там палітра (3).
+    fn find_palette_tag(r: &mut R) -> std::io::Result<Option<(u64, [u8; 2])>> {
+        use std::io::SeekFrom;
+        let mut h = [0u8; 16];
+        r.seek(SeekFrom::Start(0))?;
+        r.read_exact(&mut h)?;
+        let le = match &h[..2] {
+            b"II" => true,
+            b"MM" => false,
+            _ => return Ok(None),
+        };
+        let u16_ = |b: &[u8]| {
+            if le {
+                u16::from_le_bytes([b[0], b[1]])
+            } else {
+                u16::from_be_bytes([b[0], b[1]])
+            }
+        };
+        let u32_ = |b: &[u8]| {
+            let a = [b[0], b[1], b[2], b[3]];
+            if le {
+                u32::from_le_bytes(a)
+            } else {
+                u32::from_be_bytes(a)
+            }
+        };
+        let u64_ = |b: &[u8]| {
+            let a = [b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]];
+            if le {
+                u64::from_le_bytes(a)
+            } else {
+                u64::from_be_bytes(a)
+            }
+        };
+        let big = match u16_(&h[2..4]) {
+            42 => false,
+            43 => true,
+            _ => return Ok(None),
+        };
+        let ifd = if big {
+            u64_(&h[8..16])
+        } else {
+            u32_(&h[4..8]) as u64
+        };
+        r.seek(SeekFrom::Start(ifd))?;
+        let (count, entry_len, value_at) = if big {
+            let mut b = [0u8; 8];
+            r.read_exact(&mut b)?;
+            (u64_(&b), 20u64, 12u64)
+        } else {
+            let mut b = [0u8; 2];
+            r.read_exact(&mut b)?;
+            (u16_(&b) as u64, 12u64, 8u64)
+        };
+        let first = ifd + if big { 8 } else { 2 };
+        let mut e = [0u8; 20];
+        for i in 0..count.min(4096) {
+            let at = first + i * entry_len;
+            r.seek(SeekFrom::Start(at))?;
+            r.read_exact(&mut e[..entry_len as usize])?;
+            let (tag, typ) = (u16_(&e[0..2]), u16_(&e[2..4]));
+            if tag == 262 {
+                let v = &e[value_at as usize..value_at as usize + 2];
+                if typ == 3 && u16_(v) == 3 {
+                    let one = if le { [1, 0] } else { [0, 1] };
+                    return Ok(Some((at + value_at, one)));
+                }
+                return Ok(None);
+            }
+        }
+        Ok(None)
+    }
+}
+
+impl<R: std::io::Read> std::io::Read for PaletteAsGray<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        if let Some((at, bytes)) = self.patch {
+            for (k, b) in bytes.iter().enumerate() {
+                let p = at + k as u64;
+                if p >= self.pos && p < self.pos + n as u64 {
+                    buf[(p - self.pos) as usize] = *b;
+                }
+            }
+        }
+        self.pos += n as u64;
+        Ok(n)
+    }
+}
+
+impl<R: std::io::Seek> std::io::Seek for PaletteAsGray<R> {
+    fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.pos = self.inner.seek(to)?;
+        Ok(self.pos)
+    }
 }
 
 /// Межі файлу без читання висот.
@@ -101,7 +228,7 @@ pub fn bounds(path: &Path) -> Result<BBox> {
     })
 }
 
-fn to_f32(r: DecodingResult) -> Option<Vec<f32>> {
+pub(crate) fn to_f32(r: DecodingResult) -> Option<Vec<f32>> {
     Some(match r {
         DecodingResult::F32(v) => v,
         DecodingResult::F64(v) => v.into_iter().map(|x| x as f32).collect(),

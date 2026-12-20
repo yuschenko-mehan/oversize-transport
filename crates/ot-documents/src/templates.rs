@@ -247,6 +247,19 @@ fn route_summary(ctx: &DocContext) -> Vec<Block> {
                         .collect(),
                 ));
             }
+            for a in &r.access {
+                v.push(Block::Para(format!(
+                    "Під'їзд поза дорогою ({}): {:.0} м — умовно, лише після огляду на місці, згоди власника земельних ділянок і обстеження на вибухонебезпечні предмети:",
+                    a.label, a.length_m
+                )));
+                v.push(Block::Bullets(
+                    a.by_terrain
+                        .iter()
+                        .map(|(k, m)| format!("{k}: {m:.0} м"))
+                        .chain(a.conditions.iter().map(|c| format!("умова: {c}")))
+                        .collect(),
+                ));
+            }
             v
         }
         None => vec![Block::Para(

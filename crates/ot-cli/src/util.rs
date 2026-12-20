@@ -11,7 +11,7 @@ use ot_core::{Error, Lang, LatLon, Result, Shipment, Units};
 use ot_documents::{build_all, DocContext, Document};
 use ot_hazards::{HazardIndex, Policy};
 use ot_localization::sim::SimResult;
-use ot_maps::{DemSet, ElevationModel, RoadNetwork};
+use ot_maps::{DemSet, ElevationModel, RoadNetwork, Terrain};
 use ot_perception::camera::{synthetic_frame, RgbImage};
 use ot_perception::synthetic::{demo_scene, SceneLayout};
 use ot_perception::{analyze_terrain, Envelope, PointCloud};
@@ -75,6 +75,68 @@ pub struct World {
     pub roads: RoadNetwork,
     pub hazards: HazardIndex,
     pub dem: Option<DemSet>,
+    /// Місцевість за супутниковими даними й OSM (покрив, вода, рови), якщо підключено.
+    pub terrain: Option<Terrain>,
+}
+
+/// Додаткові шари для маршруту: супутникові карти, рови з OSM, власні позначки над дорогою.
+#[derive(clap::Args, Debug, Default, Clone)]
+pub struct MapExtras {
+    /// Тека з супутниковими шарами landcover/, water/, moisture/ (після `oversize maps fetch`)
+    #[arg(long)]
+    pub terrain: Option<PathBuf>,
+    /// Рови, насипи, окопи, болота з OpenStreetMap (terrain.geojson після `oversize maps import`)
+    #[arg(long)]
+    pub obstacles: Option<PathBuf>,
+    /// Власні позначки над дорогою (GeoJSON): антидронові сітки, крони дерев; `kind`, необов'язково `height_m`
+    #[arg(long)]
+    pub overhead_marks: Option<PathBuf>,
+    /// Узяти сітки й гілки над дорогою з позначок водіїв (`oversize community`, тека OT_COMMUNITY_DIR)
+    #[arg(long)]
+    pub community: bool,
+}
+
+impl World {
+    /// Підключити супутникові шари, рови з OSM і позначки над дорогою.
+    pub fn attach(&mut self, ex: &MapExtras, area: &[LatLon]) -> Result<()> {
+        if let Some(p) = &ex.overhead_marks {
+            let (f, _) = ot_maps::geojson::load(p)?;
+            let n = self.roads.apply_overhead_marks(&f, 15.0);
+            println!(
+                "Позначки над дорогою ({}): {} шт., позначено ділянок дороги: {n}",
+                p.display(),
+                f.len()
+            );
+        }
+        if ex.community {
+            let dir = crate::community::default_dir();
+            let marks = crate::community::overhead_marks(&dir)?;
+            let mut n = 0;
+            for (f, tol) in &marks {
+                n += self
+                    .roads
+                    .apply_overhead_marks(std::slice::from_ref(f), *tol);
+            }
+            println!(
+                "Сітки й гілки з позначок водіїв ({}): {} шт., позначено ділянок дороги: {n}",
+                dir.display(),
+                marks.len()
+            );
+        }
+        if let Some(root) = &ex.terrain {
+            self.terrain = Some(crate::maps::load_terrain(
+                root,
+                ex.obstacles.as_deref(),
+                area,
+                0.3,
+            )?);
+        } else if ex.obstacles.is_some() {
+            return Err(Error::invalid(
+                "--obstacles працює разом з --terrain (тека супутникових шарів)",
+            ));
+        }
+        Ok(())
+    }
 }
 
 pub fn load_world(
@@ -100,6 +162,7 @@ pub fn load_world(
         roads,
         hazards,
         dem,
+        terrain: None,
     })
 }
 
@@ -110,12 +173,15 @@ pub fn plan_route(
     from: LatLon,
     to: LatLon,
 ) -> Result<RoutePlan> {
-    Planner::new(
+    let mut p = Planner::new(
         &w.roads,
         &w.hazards,
         w.dem.as_ref().map(|d| d as &dyn ElevationModel),
-    )
-    .plan(from, to, &s.convoy, &RoutingOptions::from_limits(&j.limits))
+    );
+    if let Some(t) = &w.terrain {
+        p = p.with_terrain(t);
+    }
+    p.plan(from, to, &s.convoy, &RoutingOptions::from_limits(&j.limits))
 }
 
 pub fn assess_with_route(j: &Jurisdiction, s: &Shipment, route: Option<&RoutePlan>) -> Assessment {
@@ -140,6 +206,15 @@ pub fn route_geojson(r: &RoutePlan) -> serde_json::Value {
             "type": "Feature",
             "properties": {"kind": s.kind, "road": s.road, "detail": s.detail},
             "geometry": {"type": "Point", "coordinates": [s.location.lon, s.location.lat]}
+        }));
+    }
+    for a in &r.access {
+        let c: Vec<[f64; 2]> = a.polyline.iter().map(|p| [p.lon, p.lat]).collect();
+        features.push(serde_json::json!({
+            "type": "Feature",
+            "properties": {"name": format!("під'їзд поза дорогою: {}", a.label), "length_m": a.length_m.round(),
+                           "terrain_m": a.by_terrain, "conditions": a.conditions, "status": "умовно, лише після огляду"},
+            "geometry": {"type": "LineString", "coordinates": c}
         }));
     }
     serde_json::json!({"type": "FeatureCollection", "features": features})
@@ -264,8 +339,30 @@ pub fn print_route(ui: &Ui, r: &RoutePlan) {
     for w in &r.warnings {
         println!("  ! {w}");
     }
+    for a in &r.access {
+        print_access(ui, a);
+    }
+    if let Some(t) = &r.terrain {
+        for l in &t.limits {
+            println!("  ? {l}");
+        }
+    }
     for a in &r.attribution {
         println!("  Карта: {a}");
+    }
+}
+
+pub fn print_access(ui: &Ui, a: &ot_routing::AccessPlan) {
+    println!(
+        "  Під'їзд поза дорогою ({}): {} — УМОВНО, лише після огляду на місці",
+        a.label,
+        ui.units.distance(a.length_m)
+    );
+    for (k, v) in &a.by_terrain {
+        println!("    · {k}: {}", ui.units.distance(*v));
+    }
+    for c in &a.conditions {
+        println!("    умова: {c}");
     }
 }
 
@@ -303,10 +400,12 @@ pub fn cmd_route(
     from: LatLon,
     to: LatLon,
     out: Option<&Path>,
+    extras: &MapExtras,
 ) -> Result<()> {
     let s = Shipment::load(shipment)?;
     let j = load_rules(&s.jurisdiction)?.remove(0);
-    let w = load_world(roads, hazards, dem, from, &[from, to])?;
+    let mut w = load_world(roads, hazards, dem, from, &[from, to])?;
+    w.attach(extras, &[from, to])?;
     for wmsg in w.hazards.data_warnings(&today()) {
         println!("! {wmsg}");
     }
@@ -342,10 +441,12 @@ pub fn cmd_docs(
     out: &Path,
     rules: Option<&str>,
     translate_to: Option<&str>,
+    extras: &MapExtras,
 ) -> Result<()> {
     let s = Shipment::load(shipment)?;
     let js = load_rules(rules.unwrap_or(&s.jurisdiction))?;
-    let w = load_world(roads, hazards, dem, from, &[from, to])?;
+    let mut w = load_world(roads, hazards, dem, from, &[from, to])?;
+    w.attach(extras, &[from, to])?;
     let route = plan_route(&w, &s, &js[0], from, to)?;
     print_route(ui, &route);
     let today = today();

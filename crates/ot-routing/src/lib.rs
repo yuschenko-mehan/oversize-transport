@@ -2,11 +2,23 @@
 //!
 //! Пошук найкоротшого шляху (Дейкстра по ребрах, щоб враховувати повороти) лише ребрами,
 //! що пропускають габарит і масу; зони мінної небезпеки виключаються повністю.
+//!
+//! З картою місцевості ([`Planner::with_terrain`]) враховується ще й те, що обабіч і над дорогою:
+//! крони над дорогою й антидронові сітки (замір лідаром), вода й болота біля узбіччя, заплави,
+//! ґрунтовки через поле; а якщо точка відправлення чи призначення поза дорогою — під'їзд полем
+//! ([`offroad::plan_access`]).
+
+pub mod offroad;
+pub mod roadside;
+
+pub use offroad::AccessPlan;
+pub use roadside::Roadside;
 
 use ot_core::geo::deflection_deg;
 use ot_core::{Convoy, Error, LatLon, LocalFrame, Result};
 use ot_hazards::{HazardIndex, MINE_DISCLAIMER};
-use ot_maps::{ElevationModel, RoadNetwork};
+use ot_maps::terrain::{OffroadPolicy, LIMITS_UK};
+use ot_maps::{ElevationModel, RoadNetwork, Terrain};
 use ot_rules::RouteFacts;
 use serde::Serialize;
 use std::cmp::Ordering;
@@ -37,6 +49,19 @@ pub struct RoutingOptions {
     /// За замовчуванням ні: край лісу чи забудови в DSM виглядає як крутий схил, тому такий ухил
     /// лише робить ділянку «дорожчою» й потрапляє в попередження.
     pub dsm_grade_blocks: bool,
+    /// Додаткова «вартість» за ділянку, де за супутниковою картою крони змикаються над дорогою.
+    pub canopy_penalty_m: f64,
+    /// Від краю габариту до місця, де дивимось «обабіч дороги», м.
+    pub roadside_offset_m: f64,
+    /// Правила проїзду поза дорогою (поля, луки, заплави).
+    pub offroad: OffroadPolicy,
+    /// З якої відстані від дороги будувати під'їзд поза дорогою, м.
+    pub access_threshold_m: f64,
+    pub access_cell_m: f64,
+    pub access_margin_m: f64,
+    pub access_max_extent_m: f64,
+    /// Скільки метрів обабіч рову чи насипу з OSM не їхати.
+    pub obstacle_buffer_m: f64,
 }
 
 impl Default for RoutingOptions {
@@ -53,6 +78,14 @@ impl Default for RoutingOptions {
             unknown_clearance_penalty_m: 2_000.0,
             block_unknown_clearance: false,
             dsm_grade_blocks: false,
+            canopy_penalty_m: 500.0,
+            roadside_offset_m: 6.0,
+            offroad: OffroadPolicy::default(),
+            access_threshold_m: 150.0,
+            access_cell_m: 10.0,
+            access_margin_m: 250.0,
+            access_max_extent_m: 6_000.0,
+            obstacle_buffer_m: 3.0,
         }
     }
 }
@@ -79,6 +112,7 @@ pub enum BlockReason {
     Hazard,
     Access,
     UnknownClearance,
+    WetGround,
 }
 
 impl BlockReason {
@@ -93,7 +127,10 @@ impl BlockReason {
             BlockReason::Grade => "крутий ухил",
             BlockReason::Hazard => "небезпечна зона (мінна небезпека, ліс, насип, закритий район)",
             BlockReason::Access => "заборона руху вантажівок (знак, приватна дорога)",
-            BlockReason::UnknownClearance => "споруда чи дроти з невідомою висотою",
+            BlockReason::UnknownClearance => "споруда, дроти, сітка чи крони з невідомою висотою",
+            BlockReason::WetGround => {
+                "ґрунтовка через болото чи перезволожений ґрунт (супутникові дані)"
+            }
         }
     }
 }
@@ -134,6 +171,26 @@ pub struct RoutePlan {
     /// Звідки дані доріг (наприклад, "OpenStreetMap") і обов'язкова атрибуція.
     pub data_sources: Vec<String>,
     pub attribution: Vec<String>,
+    /// Що обабіч і над дорогою за супутниковими даними (якщо їх завантажено).
+    pub terrain: Option<TerrainReport>,
+    /// Під'їзд поза дорогою на початку й у кінці, якщо точки далеко від доріг.
+    pub access: Vec<AccessPlan>,
+}
+
+/// Підсумок по місцевості вздовж маршруту.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct TerrainReport {
+    pub sources: Vec<String>,
+    /// Ділянок, де крони змикаються над дорогою (замір лідаром).
+    pub canopy_sections: usize,
+    /// Ділянок під сітками чи іншими позначеними нависаннями.
+    pub overhead_sections: usize,
+    pub soft_shoulder_km: f64,
+    pub flood_km: f64,
+    pub forest_tight_km: f64,
+    pub unpaved_field_km: f64,
+    /// Чого на цих даних не видно.
+    pub limits: Vec<String>,
 }
 
 impl RoutePlan {
@@ -170,12 +227,20 @@ struct EdgeEval {
     warnings: Vec<String>,
     nearest_explosive_m: Option<f64>,
     grade: Option<f64>,
+    /// Крони над дорогою за супутниковою картою: частка ділянки й перше місце.
+    canopy: Option<(f32, f32, Option<LatLon>)>,
+    /// Метри з м'яким узбіччям, паводком, лісом упритул; польова ґрунтовка.
+    soft_shoulder: f32,
+    flood: f32,
+    forest_tight: f32,
+    field_unpaved: bool,
 }
 
 pub struct Planner<'a> {
     pub roads: &'a RoadNetwork,
     pub hazards: &'a HazardIndex,
     pub dem: Option<&'a dyn ElevationModel>,
+    pub terrain: Option<&'a Terrain>,
 }
 
 fn no_route(excluded: &BTreeMap<String, usize>) -> Error {
@@ -188,7 +253,7 @@ fn no_route(excluded: &BTreeMap<String, usize>) -> Error {
 
 /// Висота споруди чи дротів над ділянкою невідома.
 fn unknown_clearance(a: &ot_maps::RoadAttrs) -> bool {
-    (a.max_height_m.is_none() && (a.under_structure || a.tunnel))
+    (a.max_height_m.is_none() && (a.under_structure || a.tunnel || a.overhead.is_some()))
         || (a.power_line_crossing && a.power_line_height_m.is_none())
 }
 
@@ -219,10 +284,23 @@ impl<'a> Planner<'a> {
             roads,
             hazards,
             dem,
+            terrain: None,
         }
     }
 
-    fn eval_edge(&self, ei: usize, c: &Convoy, o: &RoutingOptions) -> EdgeEval {
+    /// Підключити карту місцевості (покрив землі, вода, рови з OSM).
+    pub fn with_terrain(mut self, t: &'a Terrain) -> Self {
+        self.terrain = Some(t);
+        self
+    }
+
+    fn eval_edge(
+        &self,
+        ei: usize,
+        c: &Convoy,
+        o: &RoutingOptions,
+        rs: Option<&Roadside>,
+    ) -> EdgeEval {
         let e = &self.roads.edges[ei];
         let a = &e.attrs;
         let mut blocked = Vec::new();
@@ -272,6 +350,45 @@ impl<'a> Planner<'a> {
         if !a.paved {
             factor *= 1.5;
         }
+        let (mut canopy, mut soft_shoulder, mut flood, mut forest_tight, mut field_unpaved) =
+            (None, 0.0, 0.0, 0.0, false);
+        let mut extra_m = 0.0;
+        if let Some(r) = rs.filter(|r| r.samples > 0) {
+            // крони над дорогою: на 10 м вісь дороги в лісі видно як «ліс», коли крони змикаються
+            if (r.canopy >= 0.3 || r.canopy_m >= 150.0)
+                && !a.tunnel
+                && !a.bridge
+                && a.overhead.is_none()
+                && a.max_height_m.is_none()
+            {
+                canopy = Some((r.canopy, r.canopy_m, r.canopy_at));
+                extra_m += o.canopy_penalty_m;
+                if o.block_unknown_clearance {
+                    blocked.push(BlockReason::UnknownClearance);
+                }
+            }
+            if !a.paved && (r.centre_wet >= 0.2 || r.centre_wet_m >= 30.0 || r.ndmi_wet >= 0.3) {
+                blocked.push(BlockReason::WetGround);
+            }
+            if !a.paved && r.field >= 0.5 {
+                factor *= 1.3;
+                field_unpaved = true;
+            }
+            if (r.centre_flood >= 0.2 || r.centre_flood_m >= 50.0) && !a.bridge {
+                factor *= 1.2;
+                flood = r.centre_flood_m;
+            }
+            if r.side_wet >= 0.3 || r.side_wet_m >= 100.0 {
+                factor *= 1.05;
+                soft_shoulder = r.side_wet_m;
+            }
+            if (r.forest_both >= 0.5 || r.forest_both_m >= 300.0)
+                && (c.width_m >= 3.0 || c.height_m >= 4.0)
+            {
+                factor *= 1.1;
+                forest_tight = r.forest_both_m;
+            }
+        }
         if a.urban {
             factor *= 1.3;
         }
@@ -283,15 +400,21 @@ impl<'a> Planner<'a> {
         EdgeEval {
             blocked,
             factor,
-            extra_m: if unknown_clearance {
-                o.unknown_clearance_penalty_m
-            } else {
-                0.0
-            },
+            extra_m: extra_m
+                + if unknown_clearance {
+                    o.unknown_clearance_penalty_m
+                } else {
+                    0.0
+                },
             unknown_clearance,
             warnings: hz.warnings,
             nearest_explosive_m: hz.nearest_explosive_m,
             grade,
+            canopy,
+            soft_shoulder,
+            flood,
+            forest_tight,
+            field_unpaved,
         }
     }
 
@@ -306,8 +429,17 @@ impl<'a> Planner<'a> {
         if self.roads.nodes.is_empty() {
             return Err(Error::NotFound("дорожній граф порожній".into()));
         }
+        let roadside = match self.terrain {
+            Some(t) => Some(roadside::analyze(
+                t,
+                self.roads,
+                c.width_m / 2.0 + o.roadside_offset_m,
+                &o.offroad,
+            )?),
+            None => None,
+        };
         let evals: Vec<EdgeEval> = (0..self.roads.edges.len())
-            .map(|i| self.eval_edge(i, c, o))
+            .map(|i| self.eval_edge(i, c, o, roadside.as_ref().map(|r| &r[i])))
             .collect();
         let mut excluded: BTreeMap<String, usize> = BTreeMap::new();
         for ev in &evals {
@@ -398,7 +530,7 @@ impl<'a> Planner<'a> {
 
         let mut polyline = Vec::new();
         let mut legs: Vec<RouteLeg> = Vec::new();
-        let mut structures = Vec::new();
+        let mut structures: Vec<StructureOnRoute> = Vec::new();
         let mut regions: Vec<String> = Vec::new();
         let mut warnings: Vec<String> = Vec::new();
         let mut nearest: Option<f64> = None;
@@ -408,6 +540,9 @@ impl<'a> Planner<'a> {
         let mut data_sources: Vec<String> = Vec::new();
         let mut unknown = 0usize;
         let mut dsm_steep = 0usize;
+        let mut tr = TerrainReport::default();
+        let mut canopy_run: Option<(usize, f32)> = None;
+        let mut canopy_start = from;
         let dsm = self.dem.is_some_and(|d| d.is_surface_model());
         let need = c.height_m + o.height_margin_m;
         for &ei in &chain {
@@ -447,6 +582,62 @@ impl<'a> Planner<'a> {
             }
             if dsm && ev.grade.is_some_and(|g| g > o.max_grade_pct) {
                 dsm_steep += 1;
+            }
+            let km = e.length_m / 1000.0;
+            tr.soft_shoulder_km += ev.soft_shoulder as f64 / 1000.0;
+            tr.flood_km += ev.flood as f64 / 1000.0;
+            tr.forest_tight_km += ev.forest_tight as f64 / 1000.0;
+            tr.unpaved_field_km += km * ev.field_unpaved as u8 as f64;
+            match ev.canopy {
+                Some((_, metres, at)) => {
+                    // суміжні ділянки під кронами на тій самій дорозі — один запис
+                    let total = match canopy_run {
+                        Some((i, m))
+                            if structures.len() == i + 1 && structures[i].road == a.name =>
+                        {
+                            structures.pop();
+                            m + metres
+                        }
+                        _ => {
+                            tr.canopy_sections += 1;
+                            canopy_start = at.unwrap_or(mid);
+                            metres
+                        }
+                    };
+                    structures.push(StructureOnRoute {
+                        kind: ot_maps::roads::CANOPY.into(),
+                        road: a.name.clone(),
+                        location: canopy_start,
+                        detail: format!(
+                            "за супутниковою картою ESA WorldCover крони змикаються над дорогою на ≈{total:.0} м; висоти гілок з космосу не видно — зупинитися й заміряти лідаром, потрібно щонайменше {need:.2} м; обрізку гілок погодити з власником дороги"
+                        ),
+                    });
+                    canopy_run = Some((structures.len() - 1, total));
+                }
+                None => canopy_run = None,
+            }
+            if let Some(kind) = &a.overhead {
+                tr.overhead_sections += 1;
+                let net = kind.contains("сітка");
+                let detail = match a.max_height_m {
+                    Some(h) => format!(
+                        "виміряна висота {h:.2} м, запас {:.2} м; перед проїздом заміряти лідаром ще раз — сітка провисає",
+                        h - c.height_m
+                    ),
+                    None => format!(
+                        "висота невідома — СТОП перед ділянкою, заміряти лідаром; потрібно щонайменше {need:.2} м"
+                    ),
+                };
+                structures.push(StructureOnRoute {
+                    kind: kind.clone(),
+                    road: a.name.clone(),
+                    location: mid,
+                    detail: if net {
+                        format!("{detail}; піднімати чи знімати сітку можуть лише ті, хто її встановив, — погодити заздалегідь")
+                    } else {
+                        detail
+                    },
+                });
             }
             if a.under_structure && a.max_height_m.is_none() {
                 structures.push(StructureOnRoute {
@@ -499,7 +690,7 @@ impl<'a> Planner<'a> {
                     location: mid,
                     detail,
                 });
-            } else if let Some(h) = a.max_height_m {
+            } else if let (Some(h), None) = (a.max_height_m, &a.overhead) {
                 structures.push(StructureOnRoute {
                     kind: "обмеження висоти".into(),
                     road: a.name.clone(),
@@ -553,7 +744,7 @@ impl<'a> Planner<'a> {
         }
         if unknown > 0 {
             warnings.push(format!(
-                "На маршруті {unknown} ділянок під спорудами чи дротами, висота яких у карті невідома: перед кожною зупинка й замір лідаром (СТОП, якщо менше {need:.2} м), висоти уточнити у власників"
+                "На маршруті {unknown} ділянок під спорудами, дротами чи сітками, висота яких у карті невідома: перед кожною зупинка й замір лідаром (СТОП, якщо менше {need:.2} м), висоти уточнити у власників"
             ));
         }
         if dsm_steep > 0 {
@@ -563,6 +754,90 @@ impl<'a> Planner<'a> {
             ));
         }
         let mut attribution = Vec::new();
+        let mut access = Vec::new();
+        let terrain = match self.terrain {
+            Some(terr) => {
+                if tr.canopy_sections > 0 {
+                    warnings.push(format!(
+                        "{} ділянок, де за супутниковою картою крони дерев змикаються над дорогою: перед кожною замір висоти лідаром; низькі гілки з космосу не видно, модель рельєфу Copernicus показує лише верх крон",
+                        tr.canopy_sections
+                    ));
+                }
+                if tr.overhead_sections > 0 {
+                    warnings.push(format!(
+                        "{} ділянок під антидроновими сітками чи іншими позначеними нависаннями: замір лідаром перед кожною",
+                        tr.overhead_sections
+                    ));
+                }
+                if tr.soft_shoulder_km > 0.05 {
+                    warnings.push(format!(
+                        "{:.1} км, де обабіч дороги вода, болото чи заплава: узбіччя м'яке — не з'їжджати, не ставати на узбіччя, розминатися лише на твердому покритті",
+                        tr.soft_shoulder_km
+                    ));
+                }
+                if tr.flood_km > 0.05 {
+                    warnings.push(format!(
+                        "{:.1} км дороги бували під водою (JRC, 1984–2021): навесні й після злив перевірити, чи не затоплено",
+                        tr.flood_km
+                    ));
+                }
+                if tr.forest_tight_km > 0.05 {
+                    warnings.push(format!(
+                        "{:.1} км лісом упритул з обох боків: гілки на висоті й ширині габариту, немає де розминутися",
+                        tr.forest_tight_km
+                    ));
+                }
+                if tr.unpaved_field_km > 0.05 {
+                    warnings.push(format!(
+                        "{:.1} км ґрунтовкою через поле чи луки: лише в суху погоду або мороз",
+                        tr.unpaved_field_km
+                    ));
+                }
+                warnings.push("Антидронові сітки з космосу зазвичай не видно, а в OpenStreetMap їх майже немає: додавайте відомі сітки позначками (--overhead-marks) і стежте за лідаром".into());
+                for (dist, site, road_pt, label) in [
+                    (
+                        ds,
+                        from,
+                        self.roads.nodes[s],
+                        "від місця відправлення до дороги",
+                    ),
+                    (
+                        dt,
+                        to,
+                        self.roads.nodes[t],
+                        "від дороги до місця призначення",
+                    ),
+                ] {
+                    if dist <= o.access_threshold_m {
+                        continue;
+                    }
+                    let (a, b) = if label.starts_with("від місця") {
+                        (site, road_pt)
+                    } else {
+                        (road_pt, site)
+                    };
+                    match offroad::plan_access(terr, self.dem, self.hazards, a, b, c, o, label) {
+                        Ok(p) => access.push(p),
+                        Err(e) => warnings.push(format!("Під'їзд {label}: {e}")),
+                    }
+                }
+                let far =
+                    (ds > o.access_threshold_m) as usize + (dt > o.access_threshold_m) as usize;
+                if far > 0 && access.len() == far {
+                    // під'їзд описано окремо — загальне «перевірте вручну» вже не потрібне
+                    warnings.retain(|w| !w.starts_with("Початок або кінець далеко від дороги"));
+                }
+                attribution.extend(terr.attribution());
+                tr.sources = terr.describe();
+                tr.limits = LIMITS_UK.iter().map(|s| s.to_string()).collect();
+                tr.soft_shoulder_km = (tr.soft_shoulder_km * 10.0).round() / 10.0;
+                tr.flood_km = (tr.flood_km * 10.0).round() / 10.0;
+                tr.forest_tight_km = (tr.forest_tight_km * 10.0).round() / 10.0;
+                tr.unpaved_field_km = (tr.unpaved_field_km * 10.0).round() / 10.0;
+                Some(tr)
+            }
+            None => None,
+        };
         if data_sources.iter().any(|s| s == "OpenStreetMap") {
             attribution.push(ot_maps::attribution::OSM.to_string());
             warnings.push("Дані OpenStreetMap неповні: обмеження висоти, маси й ширини треба підтвердити на місці й у власників доріг".into());
@@ -587,6 +862,8 @@ impl<'a> Planner<'a> {
             excluded,
             data_sources,
             attribution,
+            terrain,
+            access,
         })
     }
 }
@@ -831,5 +1108,228 @@ mod tests {
             Ok(plan) => assert!(plan.legs.iter().all(|l| !l.road.contains("обмежувачем"))),
             Err(e) => assert!(e.to_string().contains("низька споруда"), "{e}"),
         }
+    }
+
+    /// Справжні вирізки ESA WorldCover і JRC (заплава Ірпеня, 50.42–50.44° пн. ш., 30.22–30.25° сх. д.).
+    fn terrain_fixture(tag: &str) -> (std::path::PathBuf, Terrain) {
+        let src =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ot-maps/tests/fixtures");
+        let dir =
+            std::env::temp_dir().join(format!("ot_route_terrain_{}_{tag}", std::process::id()));
+        for (from, to) in [
+            ("worldcover_irpin_excerpt.tif", "landcover/worldcover.tif"),
+            ("gsw_occurrence_irpin_excerpt.tif", "water/occurrence.tif"),
+            ("gsw_seasonality_irpin_excerpt.tif", "water/seasonality.tif"),
+        ] {
+            let d = dir.join(to);
+            std::fs::create_dir_all(d.parent().unwrap()).unwrap();
+            std::fs::copy(src.join(from), d).unwrap();
+        }
+        let t = Terrain::load_dir(&dir, None).unwrap();
+        (dir, t)
+    }
+
+    fn light_convoy(height: f64) -> Convoy {
+        let mut c = convoy(height);
+        c.gross_mass_t = 18.0;
+        c.axles[0].load_t = 18.0;
+        c
+    }
+
+    #[test]
+    fn canopy_wet_tracks_and_overhead_nets() {
+        let (dir, terrain) = terrain_fixture("canopy");
+        // дорога з лук у суцільний ліс (схід вирізки), ґрунтовка через воду на півдні
+        let t = r#"{"type":"FeatureCollection","features":[
+          {"type":"Feature","properties":{"name":"Лісова"},"geometry":{"type":"LineString","coordinates":[[30.229,50.438],[30.249,50.438]]}},
+          {"type":"Feature","properties":{"name":"Через воду","surface":"dirt"},"geometry":{"type":"LineString","coordinates":[[30.2355,50.4235],[30.2395,50.4235]]}}
+        ]}"#;
+        let roads = RoadNetwork::from_features(&parse(t).unwrap().0);
+        let hz = HazardIndex::empty(LatLon::new(50.43, 30.23));
+        let p = Planner::new(&roads, &hz, None).with_terrain(&terrain);
+        let o = RoutingOptions::default();
+        let (a, b) = (LatLon::new(50.438, 30.229), LatLon::new(50.438, 30.249));
+        let r = p.plan(a, b, &light_convoy(4.3), &o).unwrap();
+        assert!(
+            r.structures
+                .iter()
+                .any(|s| s.kind == ot_maps::roads::CANOPY && s.detail.contains("лідаром")),
+            "{:?}",
+            r.structures
+        );
+        let tr = r.terrain.as_ref().unwrap();
+        assert!(tr.canopy_sections >= 1 && !tr.limits.is_empty());
+        assert!(r.warnings.iter().any(|w| w.contains("сітки з космосу")));
+        assert!(r.attribution.iter().any(|a| a.contains("WorldCover")));
+        // суворий режим: крони з невідомою висотою — не їдемо
+        let strict = RoutingOptions {
+            block_unknown_clearance: true,
+            ..Default::default()
+        };
+        assert!(p.plan(a, b, &light_convoy(4.3), &strict).is_err());
+        // ґрунтовка по воді: виключена навіть для легкого поїзда
+        let only_wet = RoadNetwork::from_features(&parse(t).unwrap().0[1..]);
+        let pw = Planner::new(&only_wet, &hz, None).with_terrain(&terrain);
+        let err = pw
+            .plan(
+                LatLon::new(50.4235, 30.2355),
+                LatLon::new(50.4235, 30.2395),
+                &light_convoy(3.0),
+                &o,
+            )
+            .unwrap_err();
+        assert!(err.to_string().contains("болото"), "{err}");
+
+        // позначка: сітка над Лісовою з виміряною висотою 4,0 м — поїзд 4,3 м не проходить, 3,8 м — так
+        let marks = r#"{"type":"FeatureCollection","features":[
+          {"type":"Feature","properties":{"kind":"сітка","height_m":4.0},"geometry":{"type":"LineString","coordinates":[[30.229,50.438],[30.249,50.438]]}}
+        ]}"#;
+        let mut roads2 = roads.clone();
+        assert!(roads2.apply_overhead_marks(&parse(marks).unwrap().0, 15.0) >= 2);
+        let p2 = Planner::new(&roads2, &hz, None).with_terrain(&terrain);
+        assert!(p2.plan(a, b, &light_convoy(4.3), &o).is_err());
+        let ok = p2.plan(a, b, &light_convoy(3.8), &o).unwrap();
+        assert!(ok
+            .structures
+            .iter()
+            .any(|s| s.kind.contains("сітка") && s.detail.contains("заміряти")));
+        // крони не дублюються там, де вже є позначка
+        assert!(ok
+            .structures
+            .iter()
+            .all(|s| s.kind != ot_maps::roads::CANOPY));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn offroad_access_through_meadow_avoids_ditch_forest_and_mines() {
+        let (dir, mut terrain) = terrain_fixture("access");
+        let hz0 = HazardIndex::empty(LatLon::new(50.43, 30.23));
+        let road_end = LatLon::new(50.4385, 30.2315);
+        let site = LatLon::new(50.4352, 30.2365); // луки
+        let o = RoutingOptions::default();
+        let c = light_convoy(4.0);
+        let free =
+            offroad::plan_access(&terrain, None, &hz0, road_end, site, &c, &o, "тест").unwrap();
+        assert!(
+            free.length_m > 400.0 && free.length_m < 1500.0,
+            "{}",
+            free.length_m
+        );
+        assert!(
+            free.by_terrain.keys().any(|k| k.contains("луки")),
+            "{:?}",
+            free.by_terrain
+        );
+        assert!(!free
+            .by_terrain
+            .keys()
+            .any(|k| k.contains("ліс") || k.contains("вода")));
+        assert!(free.conditions.iter().any(|c| c.contains("згода власника")));
+        assert!(free.warnings.iter().any(|w| w.contains("не виявляє мін")));
+        assert!(free.warnings.iter().any(|w| w.contains("2021")));
+        // рів з OSM поперек прямої дороги: під'їзд обходить його, не перетинає
+        let ditch = vec![LatLon::new(50.4396, 30.2340), LatLon::new(50.4342, 30.2340)];
+        terrain.obstacles.push(ot_maps::terrain::Obstacle {
+            kind: "рів / канава".into(),
+            source: "тест".into(),
+            parts: vec![ditch.clone()],
+            area: false,
+        });
+        let around =
+            offroad::plan_access(&terrain, None, &hz0, road_end, site, &c, &o, "тест").unwrap();
+        assert!(
+            around.length_m > free.length_m + 50.0,
+            "{} vs {}",
+            around.length_m,
+            free.length_m
+        );
+        let fr = LocalFrame::new(road_end);
+        let d: Vec<_> = ditch.iter().map(|p| fr.to_xy(p)).collect();
+        for w in around.polyline.windows(2) {
+            assert!(!ot_core::geo::segments_intersect(
+                fr.to_xy(&w[0]),
+                fr.to_xy(&w[1]),
+                d[0],
+                d[1]
+            ));
+        }
+        // мінна зона на прямій — обходиться повністю
+        let ring = vec![
+            LatLon::new(50.4358, 30.2325),
+            LatLon::new(50.4358, 30.2345),
+            LatLon::new(50.4374, 30.2345),
+            LatLon::new(50.4374, 30.2325),
+            LatLon::new(50.4358, 30.2325),
+        ];
+        let z = HazardZone {
+            id: "тест-зона".into(),
+            kind: HazardKind::MineSuspected,
+            rings: vec![ring.clone()],
+            source: "тест".into(),
+            source_date: Some("2026-12-20".into()),
+            note: String::new(),
+        };
+        let hz = HazardIndex::new(vec![z], Policy::default(), road_end);
+        terrain.obstacles.clear();
+        let safe =
+            offroad::plan_access(&terrain, None, &hz, road_end, site, &c, &o, "тест").unwrap();
+        let check = HazardIndex::new(hz.zones.clone(), Policy::default(), road_end);
+        assert!(check
+            .evaluate_polyline(&safe.polyline)
+            .blocked_by
+            .is_empty());
+        // майданчик посеред лісу: під'їзду немає, і сказано чому
+        let in_forest = LatLon::new(50.4300, 30.2470);
+        let err = offroad::plan_access(&terrain, None, &hz0, road_end, in_forest, &c, &o, "тест")
+            .unwrap_err();
+        assert!(err.to_string().contains("ліс"), "{err}");
+        // важкий поїзд: потрібні плити під колеса
+        let heavy = offroad::plan_access(
+            &terrain,
+            None,
+            &hz0,
+            road_end,
+            site,
+            &convoy(4.0),
+            &o,
+            "тест",
+        )
+        .unwrap();
+        assert!(heavy.conditions.iter().any(|c| c.contains("плити")));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn planner_adds_access_when_site_is_off_road() {
+        let (dir, terrain) = terrain_fixture("planner");
+        let t = r#"{"type":"FeatureCollection","features":[
+          {"type":"Feature","properties":{"name":"Польова"},"geometry":{"type":"LineString","coordinates":[[30.2240,50.4390],[30.2315,50.4385]]}}
+        ]}"#;
+        let roads = RoadNetwork::from_features(&parse(t).unwrap().0);
+        let hz = HazardIndex::empty(LatLon::new(50.43, 30.23));
+        let p = Planner::new(&roads, &hz, None).with_terrain(&terrain);
+        let r = p
+            .plan(
+                LatLon::new(50.4390, 30.2240),
+                LatLon::new(50.4352, 30.2365),
+                &light_convoy(4.0),
+                &RoutingOptions::default(),
+            )
+            .unwrap();
+        assert_eq!(r.access.len(), 1, "{:?}", r.warnings);
+        assert!(r.access[0].label.contains("місця призначення"));
+        // без карти місцевості — лише попередження, як і раніше
+        let p0 = Planner::new(&roads, &hz, None);
+        let r0 = p0
+            .plan(
+                LatLon::new(50.4390, 30.2240),
+                LatLon::new(50.4352, 30.2365),
+                &light_convoy(4.0),
+                &RoutingOptions::default(),
+            )
+            .unwrap();
+        assert!(r0.access.is_empty() && r0.terrain.is_none());
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

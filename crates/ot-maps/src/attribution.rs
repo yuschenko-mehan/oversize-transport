@@ -12,6 +12,21 @@ pub const COPERNICUS_DEM: &str = "Copernicus DEM GLO-30: © DLR e.V. 2010-2014 a
 
 pub const COPERNICUS_DEM_SHORT: &str = "Copernicus DEM GLO-30 (© DLR, © Airbus, ЄС/ESA)";
 
+/// ESA WorldCover 10 m 2021 v200, ліцензія CC BY 4.0 (https://esa-worldcover.org/en/data-access).
+/// Текст атрибуції — дослівно так, як вимагає проєкт WorldCover.
+pub const WORLDCOVER: &str = "© ESA WorldCover project / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium. Ліцензія CC BY 4.0. Zanaga, D. et al. (2022) ESA WorldCover 10 m 2021 v200, doi:10.5281/zenodo.7254221";
+
+pub const WORLDCOVER_SHORT: &str = "ESA WorldCover 2021 (CC BY 4.0)";
+
+/// JRC Global Surface Water v1.4: «provided free of charge, without restriction of use» (програма Copernicus).
+pub const JRC_GSW: &str = "Source: EC JRC/Google (JRC Global Surface Water v1.4, 1984–2021). Pekel, J.-F., Cottam, A., Gorelick, N., Belward, A. S. (2016) High-resolution mapping of global surface water and its long-term changes. Nature 540, 418–422, doi:10.1038/nature20584";
+
+pub const JRC_GSW_SHORT: &str = "EC JRC/Google Global Surface Water";
+
+/// Знімки Sentinel-2, з яких користувач сам рахує індекс вологості (Copernicus, безоплатно з атрибуцією).
+pub const SENTINEL2: &str =
+    "Contains modified Copernicus Sentinel data (Sentinel-2), processed for NDMI";
+
 /// Текст файлу ATTRIBUTION.md поруч з імпортованими даними.
 pub fn data_notice(osm_source: &str, dem_note: Option<&str>) -> String {
     let mut s = String::from("# Джерела й ліцензії даних\n\n");

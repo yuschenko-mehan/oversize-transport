@@ -1,0 +1,45 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "kind": "рів / канава",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.1185,
+      49.7975
+     ],
+     [
+      30.1185,
+      49.787
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "kind": "насип",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.1215,
+      49.7915
+     ],
+     [
+      30.136,
+      49.7915
+     ]
+    ]
+   }
+  }
+ ]
+}

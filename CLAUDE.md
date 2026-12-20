@@ -7,9 +7,10 @@
 
 * Автор: Микола, пише українською. Відповідай українською; ідентифікатори в коді — англійською, коментарі й тексти для людей — українською.
 * Мета: система на Rust для великогабаритних і великовагових перевезень з бази в Києві по Україні й за кордон.
-* Стан на 20.12.2026: перша робоча версія, паралельний Писар і справжні офлайн-карти (імпорт OpenStreetMap, рельєф Copernicus DEM).
-  Спільні позначки водіїв і профілі рацій (`ot-community`).
-  `cargo build`, `cargo test` (124 тести) і `cargo clippy --workspace --all-targets` проходять без зауважень.
+* Стан на 20.12.2026: перша робоча версія, паралельний Писар, справжні офлайн-карти (імпорт OpenStreetMap, рельєф Copernicus DEM),
+  спільні позначки водіїв і профілі рацій (`ot-community`), супутникові карти місцевості (ESA WorldCover, JRC Global Surface Water,
+  рови з OSM, сітки й крони над дорогою, під'їзд полем).
+  `cargo build`, `cargo test` (132 тести) і `cargo clippy --workspace --all-targets` проходять без зауважень.
 
 ## Головне правило безпеки (не послаблювати)
 
@@ -28,9 +29,9 @@
 | `ot-core` | вантаж, автопоїзд, осі, координати, одиниці, мова |
 | `ot-rules` | правила країн як JSON у `crates/ot-rules/jurisdictions/` (UA, PL, GENERIC) + мова умов |
 | `ot-perception` | лідар/камера: земля, ухили, насипи, окопи, ліс, дроти, коридор; трейт `InferenceBackend` для ШІ |
-| `ot-maps` | імпорт OSM (`osm`: PBF/XML → roads.geojson + landmarks.geojson, ЛЕП, проїзди під мостами, області), GeoJSON, дорожній граф з обмеженнями, рельєф (`dem`, `geotiff`: Copernicus GLO-30, ESRI ASCII; `DemSet`, трейт `ElevationModel`), `attribution` |
+| `ot-maps` | імпорт OSM (`osm`: PBF/XML → roads.geojson + landmarks.geojson + terrain.geojson, ЛЕП, проїзди під мостами, області, рови/насипи/окопи, сітки над дорогою), GeoJSON, дорожній граф з обмеженнями (`apply_overhead_marks`), рельєф (`dem`, `geotiff`: Copernicus GLO-30, ESRI ASCII; `DemSet`, трейт `ElevationModel`), великі растри плитками на вимогу (`raster`, палітрові GeoTIFF), місцевість (`terrain`: WorldCover, JRC, NDMI, `OffroadPolicy`, `LIMITS_UK`), `attribution` |
 | `ot-hazards` | мінні та інші небезпечні зони |
-| `ot-routing` | маршрут з габаритами, поворотами, ухилами, виключенням зон |
+| `ot-routing` | маршрут з габаритами, поворотами, ухилами, виключенням зон; `roadside` — узбіччя, заплави, крони над дорогою; `offroad` — під'їзд поза дорогою (A* по сітці 10 м) |
 | `ot-localization` | навігація без GPS: EKF, ICP по лідару, звірка з рельєфом, охоронець GNSS від глушіння й підміни; `route_sim` — поїздка вздовж справжнього маршруту; `check_multi` звіряє GPS/ГЛОНАСС/Galileo/BeiDou; `nmea`; `rf` — Wi-Fi, вишки, радіо |
 | `ot-ai` | Зір (Ollama vision), Писар (друга думка; `pisar_parallel` — кілька питань і джерел одночасно), критик карти, переклад ШІ |
 | `ot-publicist` | план дозволів: куди / що / чому саме там / ризики / наступний крок, топ-3 |
@@ -49,7 +50,8 @@ cargo run --bin oversize -- demo          # результати в out/demo (у
 cargo run --bin oversize -- --help
 python3 tools/gen_demo_data.py data       # перегенерувати демо-дані
 tools/real_kyiv.sh                        # справжні карти Київщини: fetch → import → route → localize-sim → demo --real
-cargo run --bin oversize -- maps --help   # fetch, import, dem-probe
+cargo run --bin oversize -- maps --help   # fetch (OSM, DEM, WorldCover, JRC), import, terrain-probe, dem-probe
+# маршрут із супутниковими шарами: --terrain data/real --obstacles data/real/kyiv/terrain.geojson --overhead-marks сітки.geojson
 ```
 
 Готові результати демо лежать у [`examples/demo-output/`](examples/demo-output/) — їх можна читати без збирання.
@@ -66,6 +68,14 @@ cargo run --bin oversize -- maps --help   # fetch, import, dem-probe
   схему SVG і документ «Схема маршруту» (`ot_maps::attribution`).
 * Висота мостів і дротів, невідома в карті, — не «безпечно»: такі місця позначаються «заміряти лідаром» (`under_structure`,
   `power_line_crossing`). Ухил з Copernicus (модель поверхні) — лише попередження, не блок (`dsm_grade_blocks`).
+* Супутникові карти (WorldCover 10 м, 2021; JRC 30 м) — лише для «умовно проїзно» й попереджень. Поле чи луки **ніколи**
+  не позначаються безпечними; кожен звіт з місцевістю містить `ot_maps::terrain::LIMITS_UK` (що на цих даних не видно: рови,
+  окопи, вирви, руйнування після 2022 року) і попередження про міни. Тайли WorldCover/JRC — у `data/real/landcover`, `data/real/water`,
+  не в git; у тестах лише вирізки заплави Ірпеня 240×360 і 80×120 з атрибуцією.
+* Крони над дорогою (вісь дороги в класі «ліс») і антидронові сітки — як міст без висоти: у список споруд з «заміряти лідаром»,
+  штраф, виключення в `block_unknown_clearance`. Сітки з космосу не видно — головне джерело позначки `--overhead-marks`
+  (`height_m`, якщо виміряно) і, лише з `route --community`, позначки водіїв (`community::overhead_marks`: висота лише з точних
+  своїх чи дуже впевнених позначок). Відкритої DTM для України немає, тож висоту крон над дорогою з рельєфу не рахуємо.
 * Охоронець GNSS після виявленої підміни знову довіряє GNSS лише після незалежного підтвердження лідаром чи рельєфом
   (`require_independent_after_spoof`) — не прибирай: без цього повільна підміна на довгій поїздці приймалася.
   Згода кількох супутникових систем теж вважається підтвердженням, але не після узгодженої підміни всіх.
@@ -98,5 +108,8 @@ cargo run --bin oversize -- maps --help   # fetch, import, dem-probe
 * Навчити або підібрати моделі сегментації для лідара й камер і реалізувати `InferenceBackend` через ONNX Runtime (`ort`).
 * Прокласти маршрут на повному витягу OSM Київщини й звірити споруди з реальністю (в середовищі розробки Geofabrik недоступний).
 * Модель землі (DTM) замість DSM для ухилів, коли з'явиться відкрита DTM для України; моделювання масштабу коліс в EKF.
+* Свіжіша карта покриву (WorldCover 2021 — до війни): оновлення з Sentinel-2 своїми силами або нова версія, коли вийде;
+  читання Sentinel-2 в UTM напряму (зараз NDMI потрібен уже в градусах WGS84).
+* Позначки сіток і низьких гілок від водіїв (лідар → `overhead_marks.geojson`) після кожного рейсу.
 * Розписати категорії дозволів Польщі й додати інші країни за маршрутом.
 * Спільнота: мобільний застосунок з картою позначок, наскрізне шифрування для групи, обмін телефон-телефон (Bluetooth/Wi-Fi Direct).

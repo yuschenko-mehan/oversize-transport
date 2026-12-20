@@ -935,3 +935,47 @@ fn run_radio(cmd: RadioCmd, dir: &Path, now: i64) -> Result<()> {
     }
     Ok(())
 }
+
+/// Сітки й гілки над дорогою з позначок водіїв — для маршруту (`route --community`).
+/// Повертає позначки й допуск прив'язки до дороги (точність місця, не менше 15 м).
+/// Виміряна висота береться лише з точних позначок (±30 м), своїх або з упевненістю від 80%;
+/// решта лише позначає ділянку «заміряти лідаром», бо чужа позначка не може сама дозволити проїзд.
+pub fn overhead_marks(dir: &Path) -> Result<Vec<(ot_maps::Feature, f64)>> {
+    if !dir.join(KEY_FILE).exists() {
+        return Ok(Vec::new());
+    }
+    let (id, store) = open(dir)?;
+    let now = now_unix();
+    let min = AlertOptions::default().min_confidence;
+    let mut out = Vec::new();
+    for s in store.scored(&id.author(), now) {
+        let b = &s.report.body;
+        let kind = match b.kind {
+            ReportKind::OverheadNet => "антидронова сітка",
+            ReportKind::OverhangingTrees => "крони",
+            _ => continue,
+        };
+        if s.confidence < min {
+            continue;
+        }
+        let mut props = serde_json::Map::new();
+        props.insert("kind".into(), serde_json::json!(kind));
+        props.insert(
+            "date".into(),
+            serde_json::json!(format!("позначка водіїв, {}", ago(now, b.created_at))),
+        );
+        let exact = b.precision_m <= 30 && (s.mine || s.confidence >= 0.8);
+        if let (true, Some(Measure::HeightCm(h))) = (exact, b.measure("height_cm")) {
+            props.insert("height_m".into(), serde_json::json!(*h as f64 / 100.0));
+        }
+        out.push((
+            ot_maps::Feature {
+                id: Some(s.report.id.clone()),
+                geometry: ot_maps::Geometry::Point(b.location()),
+                properties: props,
+            },
+            (b.precision_m as f64).max(15.0),
+        ));
+    }
+    Ok(out)
+}

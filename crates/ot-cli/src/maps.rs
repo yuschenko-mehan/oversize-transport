@@ -1,4 +1,5 @@
-//! `oversize maps …`: завантаження й підготовка справжніх офлайн-карт (OpenStreetMap, Copernicus DEM).
+//! `oversize maps …`: завантаження й підготовка справжніх офлайн-карт (OpenStreetMap, Copernicus DEM,
+//! супутникові карти покриву ESA WorldCover і води JRC Global Surface Water).
 //!
 //! Мережа потрібна лише тут, один раз; далі маршрут і навігація працюють без інтернету й без GPS.
 
@@ -14,6 +15,58 @@ use std::time::Duration;
 pub const GEOFABRIK_UKRAINE: &str = "https://download.geofabrik.de/europe/ukraine-latest.osm.pbf";
 /// Тайли Copernicus DEM GLO-30 у відкритому сховищі AWS (Registry of Open Data).
 pub const COPERNICUS_BASE: &str = "https://copernicus-dem-30m.s3.amazonaws.com";
+
+/// Карта покриву ESA WorldCover 10 m 2021 v200 у відкритому сховищі AWS (тайли 3° × 3°, CC BY 4.0).
+pub const WORLDCOVER_BASE: &str =
+    "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map";
+/// JRC Global Surface Water v1.4 (тайли 10° × 10°, 30 м).
+pub const GSW_BASE: &str = "https://storage.googleapis.com/global-surface-water/downloads2021";
+
+/// Назви й адреси тайлів WorldCover, що покривають ділянку.
+pub fn worldcover_tiles(b: &BBox) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let step = |v: f64| (v / 3.0).floor() as i32 * 3;
+    let mut lat = step(b.south);
+    while (lat as f64) < b.north {
+        let mut lon = step(b.west);
+        while (lon as f64) < b.east {
+            let name = format!(
+                "ESA_WorldCover_10m_2021_v200_{}{:02}{}{:03}_Map.tif",
+                if lat >= 0 { 'N' } else { 'S' },
+                lat.abs(),
+                if lon >= 0 { 'E' } else { 'W' },
+                lon.abs()
+            );
+            out.push((name.clone(), format!("{WORLDCOVER_BASE}/{name}")));
+            lon += 3;
+        }
+        lat += 3;
+    }
+    out
+}
+
+/// Назви й адреси тайлів JRC GSW (`layer`: occurrence або seasonality). Назва тайлу — його верхній лівий кут.
+pub fn gsw_tiles(b: &BBox, layer: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut lat = (b.south / 10.0).floor() as i32 * 10;
+    while (lat as f64) < b.north {
+        let top = lat + 10;
+        let mut lon = (b.west / 10.0).floor() as i32 * 10;
+        while (lon as f64) < b.east {
+            let name = format!(
+                "{layer}_{}{}_{}{}v1_4_2021.tif",
+                lon.abs(),
+                if lon >= 0 { 'E' } else { 'W' },
+                top.abs(),
+                if top >= 0 { 'N' } else { 'S' }
+            );
+            out.push((name.clone(), format!("{GSW_BASE}/{layer}/{name}")));
+            lon += 10;
+        }
+        lat += 10;
+    }
+    out
+}
 
 /// Тека для завантажених карт: `OT_DATA_DIR` або `data/real` (вона в .gitignore).
 pub fn default_data_dir() -> PathBuf {
@@ -109,7 +162,14 @@ pub fn download(url: &str, dest: &Path, force: bool) -> Result<bool> {
     Ok(true)
 }
 
-pub fn cmd_fetch(area: &BBox, dir: &Path, osm: bool, dem: bool, force: bool) -> Result<()> {
+pub fn cmd_fetch(
+    area: &BBox,
+    dir: &Path,
+    osm: bool,
+    dem: bool,
+    satellite: bool,
+    force: bool,
+) -> Result<()> {
     println!("Ділянка: {area:?}");
     println!("Тека: {}", dir.display());
     if osm {
@@ -140,6 +200,44 @@ pub fn cmd_fetch(area: &BBox, dir: &Path, osm: bool, dem: bool, force: bool) -> 
             format!("# Рельєф\n\n{}\n\nЛіцензія: https://spacedata.copernicus.eu/collections/copernicus-digital-elevation-model\n", attribution::COPERNICUS_DEM),
         )?;
     }
+    if satellite {
+        let tiles = worldcover_tiles(area);
+        println!(
+            "Покрив землі ESA WorldCover 10 м (2021): {} тайлів по ≈70 МБ",
+            tiles.len()
+        );
+        for (name, url) in tiles {
+            if !download(&url, &dir.join("landcover").join(&name), force)? {
+                println!("  на сервері немає: {name}");
+            }
+        }
+        std::fs::write(
+            dir.join("landcover/ATTRIBUTION.md"),
+            format!(
+                "# Покрив землі\n\n{}\n\nЛіцензія CC BY 4.0: https://creativecommons.org/licenses/by/4.0/ — у картах і звітах зазначати джерело.\n\nЗнято у 2021 році: окопів, вирв і руйнувань після 2022 року тут немає.\n",
+                attribution::WORLDCOVER
+            ),
+        )?;
+        for layer in ["occurrence", "seasonality"] {
+            let tiles = gsw_tiles(area, layer);
+            println!(
+                "Вода JRC Global Surface Water ({layer}): {} тайлів",
+                tiles.len()
+            );
+            for (name, url) in tiles {
+                if !download(&url, &dir.join("water").join(&name), force)? {
+                    println!("  на сервері немає: {name}");
+                }
+            }
+        }
+        std::fs::write(
+            dir.join("water/ATTRIBUTION.md"),
+            format!(
+                "# Вода й паводки\n\n{}\n\nУмови: «produced under the Copernicus Programme and provided free of charge, without restriction of use».\n",
+                attribution::JRC_GSW
+            ),
+        )?;
+    }
     println!(
         "\nДалі: oversize maps import --osm {} --out {}",
         dir.join("osm/ukraine-latest.osm.pbf").display(),
@@ -147,6 +245,59 @@ pub fn cmd_fetch(area: &BBox, dir: &Path, osm: bool, dem: bool, force: bool) -> 
     );
     println!("{}", attribution::OSM);
     println!("{}", attribution::COPERNICUS_DEM);
+    if satellite {
+        println!("{}", attribution::WORLDCOVER);
+        println!("{}", attribution::JRC_GSW);
+    }
+    Ok(())
+}
+
+/// Місцевість для маршруту: супутникові шари з теки, рови й насипи з OSM.
+pub fn load_terrain(
+    root: &Path,
+    obstacles: Option<&Path>,
+    points: &[LatLon],
+    margin_deg: f64,
+) -> Result<ot_maps::Terrain> {
+    let b = BBox::around(points, margin_deg);
+    let mut t = ot_maps::Terrain::load_dir(root, b.as_ref())?;
+    if let Some(o) = obstacles {
+        t.load_obstacles(o, b.as_ref())?;
+    }
+    for d in t.describe() {
+        println!("Місцевість: {d}");
+    }
+    Ok(t)
+}
+
+/// Що в точках за супутниковими даними й чи можна туди з'їхати з дороги.
+pub fn cmd_terrain_probe(root: &Path, obstacles: Option<&Path>, points: &[LatLon]) -> Result<()> {
+    let t = load_terrain(root, obstacles, points, 0.05)?;
+    let policy = ot_maps::OffroadPolicy::default();
+    for (p, c) in points.iter().zip(t.cells(points)?) {
+        let class = c
+            .class
+            .map(|k| k.label_uk().to_string())
+            .unwrap_or_else(|| "немає даних".into());
+        let water = match (c.water.occurrence_pct, c.water.months) {
+            (Some(o), Some(m)) if o > 0 || m > 0 => {
+                format!("; вода {o}% часу, {m} міс. на рік")
+            }
+            _ => String::new(),
+        };
+        let ndmi = c.ndmi.map(|n| format!("; NDMI {n:.2}")).unwrap_or_default();
+        let pass = match policy.passability(&c) {
+            ot_maps::Passability::Blocked(r) => format!("непроїзно: {r}"),
+            ot_maps::Passability::Conditional { note, .. } => format!("умовно: {note}"),
+        };
+        println!("  {:.5},{:.5}: {class}{water}{ndmi} → {pass}", p.lat, p.lon);
+    }
+    for l in ot_maps::terrain::LIMITS_UK {
+        println!("  ! {l}");
+    }
+    for a in t.attribution() {
+        println!("  Дані: {a}");
+    }
     Ok(())
 }
 
@@ -201,6 +352,10 @@ pub fn cmd_import(
     println!(
         "  орієнтирів для лідара: {}; відкинуто відірваних шматків: {}",
         s.landmarks, s.segments_dropped_small_components
+    );
+    println!(
+        "  ровів, насипів, струмків, окопів, огорож і боліт (terrain.geojson): {}",
+        s.terrain_features
     );
     if !s.regions.is_empty() {
         println!("  області: {}", s.regions.join(", "));

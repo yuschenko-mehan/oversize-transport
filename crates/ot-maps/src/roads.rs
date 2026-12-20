@@ -24,6 +24,8 @@ pub struct RoadAttrs {
     pub under_structure: bool,
     /// Рух вантажівок заборонено (знак, `hgv=no`, приватна дорога).
     pub hgv_forbidden: bool,
+    /// Що нависає над дорогою: антидронова сітка, крони дерев (висота в `max_height_m`, якщо виміряна).
+    pub overhead: Option<String>,
     pub paved: bool,
     pub oneway: bool,
     pub urban: bool,
@@ -73,6 +75,7 @@ impl RoadAttrs {
             under_structure: f.bool_prop(&["under_structure"]),
             hgv_forbidden: f.bool_prop(&["hgv_forbidden"])
                 || f.str_prop(&["hgv"]).as_deref() == Some("no"),
+            overhead: f.str_prop(&["overhead"]),
             paved: !unpaved,
             oneway: f.bool_prop(&["oneway"]),
             urban: f.bool_prop(&["urban"])
@@ -83,6 +86,53 @@ impl RoadAttrs {
         }
     }
 }
+
+/// Точка посередині ламаної (за довжиною).
+fn halfway(g: &[(f64, f64)]) -> (f64, f64) {
+    let len: f64 = g
+        .windows(2)
+        .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
+        .sum();
+    let mut left = len / 2.0;
+    for w in g.windows(2) {
+        let d = (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1);
+        if d >= left && d > 0.0 {
+            let t = left / d;
+            return (
+                w[0].0 + t * (w[1].0 - w[0].0),
+                w[0].1 + t * (w[1].1 - w[0].1),
+            );
+        }
+        left -= d;
+    }
+    g[g.len() - 1]
+}
+
+/// Назва нависання для звітів за словом з позначки.
+pub fn overhead_kind(k: Option<&str>) -> String {
+    let k = k.unwrap_or("").trim();
+    let l = k.to_lowercase();
+    if l.is_empty()
+        || l.contains("net")
+        || l.contains("сітк")
+        || l.contains("рэб")
+        || l.contains("реб")
+    {
+        crate::osm::OVERHEAD_NET.to_string()
+    } else if l.contains("tree")
+        || l.contains("canopy")
+        || l.contains("крон")
+        || l.contains("дерев")
+        || l.contains("гілк")
+    {
+        CANOPY.to_string()
+    } else {
+        k.to_string()
+    }
+}
+
+/// Назва «дерева над дорогою» у звітах.
+pub const CANOPY: &str = "крони дерев над дорогою";
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Edge {
@@ -179,6 +229,64 @@ impl RoadNetwork {
         Ok(Self::from_features(&f))
     }
 
+    /// Позначки над дорогою, зроблені людьми: антидронові сітки, крони дерев, тимчасові перекриття.
+    /// Точка або лінія GeoJSON з властивостями `kind` (`net`/`сітка`, `trees`/`крони` або свій текст),
+    /// необов'язково `height_m` — виміряна висота проїзду, `date`, `note`. Позначка діє на ділянки дороги
+    /// в межах `tolerance_m`. Повертає, скільки ребер графа позначено.
+    pub fn apply_overhead_marks(&mut self, marks: &[Feature], tolerance_m: f64) -> usize {
+        use ot_core::geo::point_segment_distance;
+        let Some(origin) = self.nodes.first().copied() else {
+            return 0;
+        };
+        let frame = ot_core::LocalFrame::new(origin);
+        let mut touched = std::collections::HashSet::new();
+        for m in marks {
+            let kind = overhead_kind(m.str_prop(&["kind", "type"]).as_deref());
+            let height = m.num_prop(&["height_m", "clearance_m", "maxheight"]);
+            let date = m.str_prop(&["date"]);
+            let label = match &date {
+                Some(d) => format!("{kind} (позначка від {d})"),
+                None => format!("{kind} (позначка)"),
+            };
+            let lines: Vec<Vec<(f64, f64)>> = match &m.geometry {
+                Geometry::Point(p) => vec![vec![frame.to_xy(p), frame.to_xy(p)]],
+                Geometry::LineString(l) => vec![l.iter().map(|p| frame.to_xy(p)).collect()],
+                Geometry::MultiLineString(ls) => ls
+                    .iter()
+                    .map(|l| l.iter().map(|p| frame.to_xy(p)).collect())
+                    .collect(),
+                _ => continue,
+            };
+            let is_point = matches!(m.geometry, Geometry::Point(_));
+            for (ei, e) in self.edges.iter_mut().enumerate() {
+                let g: Vec<(f64, f64)> = e.geometry.iter().map(|p| frame.to_xy(p)).collect();
+                let near = |q: (f64, f64), line: &[(f64, f64)]| {
+                    line.windows(2)
+                        .map(|w| point_segment_distance(q, w[0], w[1]))
+                        .fold(f64::INFINITY, f64::min)
+                        <= tolerance_m
+                };
+                let hit = lines.iter().any(|l| {
+                    if is_point {
+                        near(l[0], &g)
+                    } else {
+                        // лінія позначки йде вздовж дороги: середина ребра біля неї
+                        near(halfway(&g), l)
+                    }
+                });
+                if !hit {
+                    continue;
+                }
+                e.attrs.overhead = Some(label.clone());
+                if let Some(h) = height {
+                    e.attrs.max_height_m = Some(e.attrs.max_height_m.map_or(h, |x| x.min(h)));
+                }
+                touched.insert(ei);
+            }
+        }
+        touched.len()
+    }
+
     /// Найближчий вузол і відстань до нього.
     pub fn nearest_node(&self, p: &LatLon) -> Option<(usize, f64)> {
         self.nodes
@@ -210,6 +318,28 @@ mod tests {
         assert!(!b.attrs.paved && b.attrs.oneway);
         let a = net.edges.iter().find(|e| e.attrs.name == "A").unwrap();
         assert_eq!(a.attrs.max_height_m, Some(4.5));
+        // позначка: сітка над дорогою A з виміряною висотою, крони над B без висоти
+        let marks = r#"{"type":"FeatureCollection","features":[
+          {"type":"Feature","properties":{"kind":"сітка РЕБ","height_m":4.1,"date":"2026-12-20"},"geometry":{"type":"LineString","coordinates":[[30.42,50.5],[30.48,50.5]]}},
+          {"type":"Feature","properties":{"kind":"trees"},"geometry":{"type":"Point","coordinates":[30.5,50.45]}}
+        ]}"#;
+        let mut net2 = net.clone();
+        let n = net2.apply_overhead_marks(&parse(marks).unwrap().0, 15.0);
+        assert_eq!(n, 3, "A в обидва боки + B вниз");
+        let a2 = net2
+            .edges
+            .iter()
+            .find(|e| e.attrs.name == "A" && e.geometry[0].lon < 30.45)
+            .unwrap();
+        assert_eq!(a2.attrs.max_height_m, Some(4.1));
+        assert!(a2.attrs.overhead.as_deref().unwrap().contains("сітка"));
+        let b2 = net2
+            .edges
+            .iter()
+            .find(|e| e.attrs.name == "B" && e.geometry[0].lat < 50.45)
+            .unwrap();
+        assert!(b2.attrs.overhead.as_deref().unwrap().starts_with(CANOPY));
+        assert_eq!(b2.attrs.max_height_m, None);
         let (n, d) = net.nearest_node(&LatLon::new(50.5001, 30.5)).unwrap();
         assert!(d < 20.0);
         assert_eq!(net.nodes[n], LatLon::new(50.5, 30.5));

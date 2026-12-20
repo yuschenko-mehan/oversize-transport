@@ -1,0 +1,44 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "kind": "антидронова сітка",
+    "date": "2026-12-20",
+    "note": "ДЕМО: висоту не міряли",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     30.4775,
+     50.135
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "kind": "сітка",
+    "height_m": 4.6,
+    "date": "2026-12-19",
+    "note": "ДЕМО: виміряно рулеткою",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.175,
+      49.945
+     ],
+     [
+      30.165,
+      49.925
+     ]
+    ]
+   }
+  }
+ ]
+}

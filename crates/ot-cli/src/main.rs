@@ -28,7 +28,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum MapsCmd {
-    /// Завантажити витяг OpenStreetMap для України (Geofabrik) і тайли Copernicus DEM GLO-30 для ділянки
+    /// Завантажити витяг OpenStreetMap для України (Geofabrik), тайли Copernicus DEM GLO-30 і супутникові
+    /// карти покриву (ESA WorldCover 10 м) та води (JRC Global Surface Water) для ділянки
     Fetch {
         /// Ділянка: kyiv (Київщина) або "південь,захід,північ,схід"
         #[arg(long, default_value = "kyiv")]
@@ -42,11 +43,18 @@ enum MapsCmd {
         /// Лише OpenStreetMap
         #[arg(long)]
         osm_only: bool,
+        /// Лише супутникові карти покриву й води (без OSM і рельєфу)
+        #[arg(long)]
+        satellite_only: bool,
+        /// Без супутникових карт покриву й води
+        #[arg(long)]
+        no_satellite: bool,
         /// Завантажити знову, навіть якщо файл уже є
         #[arg(long)]
         force: bool,
     },
-    /// Імпортувати OpenStreetMap (.osm.pbf або .osm) у roads.geojson і landmarks.geojson для ділянки
+    /// Імпортувати OpenStreetMap (.osm.pbf або .osm) у roads.geojson, landmarks.geojson і terrain.geojson
+    /// (рови, насипи, окопи, болота) для ділянки
     Import {
         #[arg(long)]
         osm: PathBuf,
@@ -66,6 +74,17 @@ enum MapsCmd {
         /// Не збирати орієнтири для лідара
         #[arg(long)]
         no_landmarks: bool,
+    },
+    /// Що в точках за супутниковими даними (покрив, вода, вологість) і чи можна туди з'їхати з дороги
+    TerrainProbe {
+        /// Тека даних з landcover/, water/, moisture/ (як після `maps fetch`)
+        #[arg(long)]
+        terrain: PathBuf,
+        /// Рови, насипи, окопи з OSM (terrain.geojson після `maps import`)
+        #[arg(long)]
+        obstacles: Option<PathBuf>,
+        #[arg(long = "at", required = true)]
+        at: Vec<String>,
     },
     /// Висота рельєфу в точках: перевірка завантажених тайлів
     DemProbe {
@@ -120,6 +139,8 @@ enum Cmd {
         /// Куди зберегти маршрут (GeoJSON) і схему (SVG)
         #[arg(long)]
         out: Option<PathBuf>,
+        #[command(flatten)]
+        extras: util::MapExtras,
     },
     /// Чернетки документів і план дозволів (Публіцист)
     Docs {
@@ -143,6 +164,8 @@ enum Cmd {
         /// Додати машинний переклад документів цією мовою (en, pl, uk)
         #[arg(long)]
         translate_to: Option<String>,
+        #[command(flatten)]
+        extras: util::MapExtras,
     },
     /// Аналіз хмари точок лідара і кадру камери
     Terrain {
@@ -310,6 +333,7 @@ fn run(cli: Cli) -> Result<()> {
             from,
             to,
             out,
+            extras,
         } => util::cmd_route(
             &ui,
             &shipment,
@@ -319,6 +343,7 @@ fn run(cli: Cli) -> Result<()> {
             LatLon::parse(&from)?,
             LatLon::parse(&to)?,
             out.as_deref(),
+            &extras,
         ),
         Cmd::Docs {
             shipment,
@@ -330,6 +355,7 @@ fn run(cli: Cli) -> Result<()> {
             out,
             rules,
             translate_to,
+            extras,
         } => util::cmd_docs(
             &ui,
             &shipment,
@@ -341,6 +367,7 @@ fn run(cli: Cli) -> Result<()> {
             &out,
             rules.as_deref(),
             translate_to.as_deref(),
+            &extras,
         ),
         Cmd::Terrain {
             cloud,
@@ -437,14 +464,28 @@ fn run_maps(cmd: MapsCmd) -> Result<()> {
             dir,
             dem_only,
             osm_only,
+            satellite_only,
+            no_satellite,
             force,
         } => maps::cmd_fetch(
             &BBox::named_or_parse(&area)?,
             &dir.unwrap_or_else(maps::default_data_dir),
-            !dem_only,
-            !osm_only,
+            !dem_only && !satellite_only,
+            !osm_only && !satellite_only,
+            satellite_only || !(dem_only || osm_only || no_satellite),
             force,
         ),
+        MapsCmd::TerrainProbe {
+            terrain,
+            obstacles,
+            at,
+        } => {
+            let pts = at
+                .iter()
+                .map(|s| LatLon::parse(s))
+                .collect::<Result<Vec<_>>>()?;
+            maps::cmd_terrain_probe(&terrain, obstacles.as_deref(), &pts)
+        }
         MapsCmd::Import {
             osm,
             area,

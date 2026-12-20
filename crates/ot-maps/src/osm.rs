@@ -52,6 +52,8 @@ pub struct ImportOptions {
     /// Межі областей (`boundary=administrative`, `admin_level`) для поля `region` кожної дороги.
     /// Потребує ще двох проходів файлу.
     pub admin_level: Option<u8>,
+    /// Рови, канави, насипи, струмки, окопи, огорожі, болота — для під'їзду поза дорогою (`terrain.geojson`).
+    pub terrain: bool,
 }
 
 impl ImportOptions {
@@ -63,6 +65,7 @@ impl ImportOptions {
             region: None,
             landmarks: true,
             admin_level: Some(4),
+            terrain: true,
         }
     }
 }
@@ -81,6 +84,7 @@ pub struct ImportStats {
     pub under_structures: usize,
     pub hgv_forbidden: usize,
     pub landmarks: usize,
+    pub terrain_features: usize,
     pub regions: Vec<String>,
     pub length_km: f64,
     pub by_class: BTreeMap<String, usize>,
@@ -108,6 +112,8 @@ pub struct RoadSegment {
     pub under_structure: bool,
     pub layer: i32,
     pub region: Option<String>,
+    /// Що нависає над дорогою без відомої висоти: антидронова сітка тощо.
+    pub overhead: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -117,10 +123,20 @@ pub struct Landmark {
     pub kind: String,
 }
 
+/// Перешкода поза дорогою з OSM: рів, насип, струмок, окоп, огорожа (лінії) або болото, водойма (полігон).
+#[derive(Clone, Debug, Serialize)]
+pub struct TerrainFeature {
+    pub way_id: i64,
+    pub kind: String,
+    pub parts: Vec<Vec<LatLon>>,
+    pub area: bool,
+}
+
 #[derive(Debug, Default)]
 pub struct ImportResult {
     pub roads: Vec<RoadSegment>,
     pub landmarks: Vec<Landmark>,
+    pub terrain: Vec<TerrainFeature>,
     pub stats: ImportStats,
     pub region: Option<String>,
 }
@@ -372,6 +388,7 @@ struct Collector {
     node_flags: HashMap<i64, (bool, Option<f64>)>,
     landmarks: Vec<Landmark>,
     roads: Vec<WayRec>,
+    terrain: Vec<(i64, Vec<i64>, &'static str, bool)>,
     overhead: Vec<(Vec<i64>, Overhead)>,
     road_ways: usize,
     /// Межі областей: точки (будь-де, не лише в ділянці), лінії, відношення.
@@ -413,6 +430,71 @@ fn landmark_kind(tags: &[(String, String)]) -> Option<&'static str> {
         (_, _, Some("street_lamp")) => Some("ліхтар"),
         _ => None,
     }
+}
+
+/// Перешкоди поза дорогою: (вид, полігон?). Насип чи виїмка під самою дорогою — не перешкода.
+fn terrain_kind(tags: &[(String, String)], closed: bool) -> Option<(&'static str, bool)> {
+    let road = tag(tags, "highway").is_some() || tag(tags, "railway").is_some();
+    if let Some(w) = tag(tags, "waterway") {
+        return match w {
+            "ditch" | "drain" => Some(("рів / канава", false)),
+            "canal" => Some(("канал", false)),
+            "stream" | "river" | "brook" => Some(("річка / струмок", false)),
+            _ => None,
+        };
+    }
+    if matches!(tag(tags, "military"), Some("trench"))
+        || matches!(tag(tags, "historic"), Some("trench"))
+    {
+        return Some(("окоп / траншея", false));
+    }
+    if let Some(b) = tag(tags, "barrier") {
+        return match b {
+            "ditch" => Some(("рів / канава", false)),
+            "tank_trap" | "dragons_teeth" => Some(("протитанкові загородження", false)),
+            "fence" | "wall" | "city_wall" | "retaining_wall" => Some(("огорожа / стіна", false)),
+            "hedge" => Some(("жива огорожа", false)),
+            _ => None,
+        };
+    }
+    if !road {
+        match tag(tags, "man_made") {
+            Some("embankment") => return Some(("насип", false)),
+            Some("dyke") => return Some(("дамба / вал", false)),
+            _ => {}
+        }
+        if yes(tag(tags, "embankment")) {
+            return Some(("насип", false));
+        }
+        if yes(tag(tags, "cutting")) {
+            return Some(("виїмка", false));
+        }
+    }
+    if closed && !road {
+        if tag(tags, "natural") == Some("wetland") {
+            return Some(("болото (OSM)", true));
+        }
+        if tag(tags, "natural") == Some("water")
+            || matches!(tag(tags, "landuse"), Some("reservoir" | "basin"))
+        {
+            return Some(("водойма (OSM)", true));
+        }
+    }
+    None
+}
+
+/// Назва перешкоди «сітка над дорогою» у звітах.
+pub const OVERHEAD_NET: &str = "антидронова сітка над дорогою";
+
+/// Дорога, накрита сіткою. Усталеного тегу OSM немає, тому приймаємо кілька варіантів:
+/// `covered=net`, `covered=yes` + `material=net`, `anti_drone_net=yes`, `drone_net=yes`.
+/// Такі сітки в OSM трапляються рідко: головне джерело — власні позначки (`--overhead-marks`).
+fn overhead_net(tags: &[(String, String)]) -> bool {
+    let net = |v: Option<&str>| matches!(v, Some("net" | "netting" | "mesh"));
+    net(tag(tags, "covered"))
+        || (yes(tag(tags, "covered")) && net(tag(tags, "material")))
+        || yes(tag(tags, "anti_drone_net"))
+        || yes(tag(tags, "drone_net"))
 }
 
 fn wire_kind(tags: &[(String, String)]) -> bool {
@@ -544,6 +626,12 @@ fn collect(c: &mut Collector, el: Element, opts: &ImportOptions) {
             if wire_kind(tags) {
                 c.overhead.push((refs.to_vec(), Overhead::Wire));
             }
+            if opts.terrain {
+                let closed = refs.len() >= 4 && refs.first() == refs.last();
+                if let Some((kind, area)) = terrain_kind(tags, closed) {
+                    c.terrain.push((id, refs.to_vec(), kind, area));
+                }
+            }
             if is_road {
                 c.road_ways += 1;
                 let keep = [
@@ -561,6 +649,9 @@ fn collect(c: &mut Collector, el: Element, opts: &ImportOptions) {
                     "bridge",
                     "tunnel",
                     "covered",
+                    "material",
+                    "anti_drone_net",
+                    "drone_net",
                     "surface",
                     "oneway",
                     "junction",
@@ -827,7 +918,8 @@ fn finish(mut c: Collector, opts: &ImportOptions) -> Result<ImportResult> {
         if let Some(h) = s.node_height {
             max_height_m = Some(max_height_m.map_or(h, |x| x.min(h)));
         }
-        let tunnel = yes(tag(t, "tunnel")) || yes(tag(t, "covered"));
+        let net = overhead_net(t);
+        let tunnel = yes(tag(t, "tunnel")) || (yes(tag(t, "covered")) && !net);
         let seg = RoadSegment {
             way_id: c.roads[s.way].id,
             highway,
@@ -846,6 +938,7 @@ fn finish(mut c: Collector, opts: &ImportOptions) -> Result<ImportResult> {
             power_line_crossing: s.wire || yes(tag(t, "trolley_wire")),
             under_structure: s.under,
             layer: layer(t),
+            overhead: net.then(|| OVERHEAD_NET.to_string()),
             region: regions
                 .at(&pts[pts.len() / 2])
                 .map(String::from)
@@ -866,6 +959,8 @@ fn finish(mut c: Collector, opts: &ImportOptions) -> Result<ImportResult> {
     stats.segments = roads.len();
     stats.length_km = (stats.length_km * 10.0).round() / 10.0;
     stats.landmarks = c.landmarks.len();
+    let terrain = terrain_features(&c);
+    stats.terrain_features = terrain.len();
     if roads.is_empty() {
         return Err(Error::NotFound(
             "у заданій ділянці немає доріг потрібних класів (перевірте межі й файл)".into(),
@@ -874,9 +969,47 @@ fn finish(mut c: Collector, opts: &ImportOptions) -> Result<ImportResult> {
     Ok(ImportResult {
         roads,
         landmarks: c.landmarks,
+        terrain,
         stats,
         region: opts.region.clone(),
     })
+}
+
+/// Лінії обрізаються межею ділянки (лишаються шматки з відомими точками); полігони — лише цілі.
+fn terrain_features(c: &Collector) -> Vec<TerrainFeature> {
+    let mut out = Vec::new();
+    for (id, refs, kind, area) in &c.terrain {
+        let mut parts: Vec<Vec<LatLon>> = Vec::new();
+        let mut cur: Vec<LatLon> = Vec::new();
+        let mut complete = true;
+        for r in refs {
+            match c.coord(*r) {
+                Some(p) => cur.push(p),
+                None => {
+                    complete = false;
+                    if cur.len() >= 2 {
+                        parts.push(std::mem::take(&mut cur));
+                    }
+                    cur.clear();
+                }
+            }
+        }
+        if cur.len() >= 2 {
+            parts.push(cur);
+        }
+        if *area && !complete {
+            continue;
+        }
+        if !parts.is_empty() {
+            out.push(TerrainFeature {
+                way_id: *id,
+                kind: (*kind).into(),
+                parts,
+                area: *area,
+            });
+        }
+    }
+    out
 }
 
 fn coords(l: &[LatLon]) -> Value {
@@ -928,6 +1061,9 @@ impl ImportResult {
         if s.layer != 0 {
             p.insert("layer".into(), json!(s.layer));
         }
+        if let Some(o) = &s.overhead {
+            p.insert("overhead".into(), json!(o));
+        }
         if let Some(r) = s.region.as_ref().or(self.region.as_ref()) {
             p.insert("region".into(), json!(r));
         }
@@ -939,6 +1075,23 @@ impl ImportResult {
     fn landmark_feature(l: &Landmark) -> Value {
         json!({"type":"Feature","properties":{"kind":l.kind,"osm_node_id":l.id,"source":"OpenStreetMap"},
                "geometry":{"type":"Point","coordinates":[round7(l.at.lon), round7(l.at.lat)]}})
+    }
+
+    fn terrain_feature(t: &TerrainFeature) -> Value {
+        let geometry = if t.area {
+            json!({"type":"Polygon","coordinates":t.parts.iter().map(|p| coords(p)).collect::<Vec<_>>()})
+        } else if t.parts.len() == 1 {
+            json!({"type":"LineString","coordinates":coords(&t.parts[0])})
+        } else {
+            json!({"type":"MultiLineString","coordinates":t.parts.iter().map(|p| coords(p)).collect::<Vec<_>>()})
+        };
+        json!({"type":"Feature","properties":{"kind":t.kind,"osm_way_id":t.way_id,"source":"OpenStreetMap"},"geometry":geometry})
+    }
+
+    /// Рови, насипи, струмки, окопи, огорожі, болота — для під'їзду поза дорогою.
+    pub fn terrain_geojson(&self) -> Value {
+        let features: Vec<Value> = self.terrain.iter().map(Self::terrain_feature).collect();
+        json!({"type": "FeatureCollection", "attribution": attribution::OSM, "license": "ODbL-1.0", "features": features})
     }
 
     /// GeoJSON доріг у форматі, який читає [`crate::RoadNetwork`] (для невеликих ділянок і тестів;
@@ -974,7 +1127,7 @@ impl ImportResult {
         Ok(())
     }
 
-    /// Записати `roads.geojson`, `landmarks.geojson`, `import_stats.json` і `ATTRIBUTION.md`.
+    /// Записати `roads.geojson`, `landmarks.geojson`, `terrain.geojson`, `import_stats.json` і `ATTRIBUTION.md`.
     pub fn write_dir(&self, dir: &Path, source_name: &str, bbox: &BBox) -> Result<()> {
         std::fs::create_dir_all(dir)?;
         Self::write_collection(
@@ -984,6 +1137,10 @@ impl ImportResult {
         Self::write_collection(
             &dir.join("landmarks.geojson"),
             self.landmarks.iter().map(Self::landmark_feature),
+        )?;
+        Self::write_collection(
+            &dir.join("terrain.geojson"),
+            self.terrain.iter().map(Self::terrain_feature),
         )?;
         std::fs::write(
             dir.join("import_stats.json"),
@@ -1272,6 +1429,39 @@ mod tests {
         assert!(net.edges.iter().any(|e| e.attrs.power_line_crossing));
         assert!(net.edges.iter().any(|e| e.attrs.hgv_forbidden));
         assert!(net.edges.iter().all(|e| e.attrs.source == "OpenStreetMap"));
+    }
+
+    #[test]
+    fn imports_terrain_obstacles() {
+        let text = include_str!("../tests/fixtures/terrain.osm");
+        let mut o = ImportOptions::new(BBox {
+            south: 50.0,
+            west: 30.0,
+            north: 50.1,
+            east: 30.1,
+        });
+        o.admin_level = None;
+        let r = import_xml_str(text, &o).unwrap();
+        let kinds: Vec<&str> = r.terrain.iter().map(|t| t.kind.as_str()).collect();
+        assert!(kinds.contains(&"рів / канава"), "{kinds:?}");
+        assert!(kinds.contains(&"насип"));
+        assert!(kinds.contains(&"окоп / траншея"));
+        assert!(kinds.contains(&"огорожа / стіна"));
+        assert!(kinds.contains(&"річка / струмок"));
+        // насип під самою дорогою — не перешкода поза дорогою
+        assert!(r.terrain.iter().all(|t| t.way_id != 1));
+        let wet = r.terrain.iter().find(|t| t.way_id == 12).unwrap();
+        assert!(wet.area && wet.parts[0].len() == 5);
+        // окоп частково поза ділянкою: лишився шматок у ній
+        let tr = r.terrain.iter().find(|t| t.way_id == 13).unwrap();
+        assert_eq!(tr.parts.len(), 1);
+        assert_eq!(tr.parts[0].len(), 2);
+        assert_eq!(r.stats.terrain_features, 6);
+        let gj = serde_json::to_string(&r.terrain_geojson()).unwrap();
+        let (f, skipped) = crate::geojson::parse(&gj).unwrap();
+        assert_eq!((f.len(), skipped), (6, 0));
+        o.terrain = false;
+        assert!(import_xml_str(text, &o).unwrap().terrain.is_empty());
     }
 
     #[test]

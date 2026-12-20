@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ВИГАДАНИЙ фрагмент у форматі OSM для перевірки імпорту перешкод поза дорогою (не копія реальної карти) -->
+<osm version="0.6" generator="ot-test">
+  <node id="1" lat="50.010" lon="30.010"/>
+  <node id="2" lat="50.010" lon="30.020"/>
+  <node id="3" lat="50.012" lon="30.010"/>
+  <node id="4" lat="50.012" lon="30.020"/>
+  <node id="5" lat="50.014" lon="30.010"/>
+  <node id="6" lat="50.014" lon="30.020"/>
+  <node id="7" lat="50.016" lon="30.010"/>
+  <node id="8" lat="50.016" lon="30.012"/>
+  <node id="9" lat="50.018" lon="30.012"/>
+  <node id="10" lat="50.018" lon="30.010"/>
+  <node id="11" lat="50.020" lon="30.010"/>
+  <node id="12" lat="50.020" lon="30.020"/>
+  <node id="13" lat="50.020" lon="30.300"/>
+  <node id="14" lat="50.022" lon="30.010"/>
+  <node id="15" lat="50.022" lon="30.020"/>
+  <node id="16" lat="50.024" lon="30.010"/>
+  <node id="17" lat="50.024" lon="30.020"/>
+  <!-- дорога між точками, щоб імпорт мав дороги -->
+  <way id="1"><nd ref="1"/><nd ref="2"/><tag k="highway" v="primary"/><tag k="embankment" v="yes"/></way>
+  <way id="2"><nd ref="2"/><nd ref="4"/><tag k="highway" v="primary"/></way>
+  <way id="10"><nd ref="3"/><nd ref="4"/><tag k="waterway" v="ditch"/></way>
+  <way id="11"><nd ref="5"/><nd ref="6"/><tag k="man_made" v="embankment"/></way>
+  <way id="12"><nd ref="7"/><nd ref="8"/><nd ref="9"/><nd ref="10"/><nd ref="7"/><tag k="natural" v="wetland"/></way>
+  <way id="13"><nd ref="11"/><nd ref="12"/><nd ref="13"/><tag k="military" v="trench"/></way>
+  <way id="14"><nd ref="14"/><nd ref="15"/><tag k="barrier" v="fence"/></way>
+  <way id="15"><nd ref="16"/><nd ref="17"/><tag k="waterway" v="stream"/><tag k="name" v="Струмок"/></way>
+</osm>

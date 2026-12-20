@@ -33,10 +33,16 @@ pub fn route_svg(plan: &RoutePlan, hazards: Option<&HazardIndex>) -> String {
                 .collect()
         })
         .unwrap_or_default();
+    let access: Vec<Vec<(f64, f64)>> = plan
+        .access
+        .iter()
+        .map(|a| a.polyline.iter().map(|p| frame.to_xy(p)).collect())
+        .collect();
     let all: Vec<(f64, f64)> = pts
         .iter()
         .cloned()
         .chain(hz_rings.iter().flat_map(|r| r.1.iter().cloned()))
+        .chain(access.iter().flatten().cloned())
         .collect();
     let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
     for p in &all {
@@ -72,6 +78,18 @@ pub fn route_svg(plan: &RoutePlan, hazards: Option<&HazardIndex>) -> String {
         "<polyline points=\"{}\" fill=\"none\" stroke=\"#1565c0\" stroke-width=\"4\"/>\n",
         d.join(" ")
     ));
+    for (a, plan_a) in access.iter().zip(&plan.access) {
+        let d: Vec<String> = a
+            .iter()
+            .map(|p| tr(*p))
+            .map(|(x, y)| format!("{x:.1},{y:.1}"))
+            .collect();
+        s.push_str(&format!(
+            "<polyline points=\"{}\" fill=\"none\" stroke=\"#8d6e63\" stroke-width=\"3\" stroke-dasharray=\"8 5\"><title>{}</title></polyline>\n",
+            d.join(" "),
+            esc(&format!("під'їзд поза дорогою ({}), умовно: {:.0} м", plan_a.label, plan_a.length_m))
+        ));
+    }
     let mark = |s: &mut String, p: LatLon, color: &str, label: &str| {
         let (x, y) = tr(frame.to_xy(&p));
         s.push_str(&format!("<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"6\" fill=\"{color}\"/><text x=\"{:.1}\" y=\"{:.1}\">{}</text>\n", x + 8.0, y - 8.0, esc(label)));
@@ -92,9 +110,14 @@ pub fn route_svg(plan: &RoutePlan, hazards: Option<&HazardIndex>) -> String {
         );
     }
     s.push_str(&format!(
-        "<text x=\"{pad}\" y=\"{:.0}\" font-size=\"13\">ЧЕРНЕТКА схеми. Довжина {:.1} км. Червоні зони — відомі зони мінної небезпеки (виключені). Відсутність зони не означає безпеки.</text>\n",
+        "<text x=\"{pad}\" y=\"{:.0}\" font-size=\"13\">ЧЕРНЕТКА схеми. Довжина {:.1} км. Червоні зони — відомі зони мінної небезпеки (виключені). Відсутність зони не означає безпеки.{}</text>\n",
         h + 30.0,
-        plan.length_m / 1000.0
+        plan.length_m / 1000.0,
+        if plan.access.is_empty() {
+            ""
+        } else {
+            " Пунктир — під'їзд поза дорогою, лише умовно."
+        }
     ));
     if !plan.attribution.is_empty() {
         let short: Vec<&str> = plan
@@ -103,6 +126,12 @@ pub fn route_svg(plan: &RoutePlan, hazards: Option<&HazardIndex>) -> String {
             .map(|a| {
                 if a.contains("OpenStreetMap") {
                     ot_maps::attribution::OSM_SHORT
+                } else if a.contains("WorldCover") {
+                    ot_maps::attribution::WORLDCOVER_SHORT
+                } else if a.contains("EC JRC") {
+                    ot_maps::attribution::JRC_GSW_SHORT
+                } else if a.contains("Copernicus DEM") {
+                    ot_maps::attribution::COPERNICUS_DEM_SHORT
                 } else {
                     a.as_str()
                 }

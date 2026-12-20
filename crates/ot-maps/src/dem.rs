@@ -217,6 +217,16 @@ impl Dem {
         })
     }
 
+    /// Значення клітинки, в яку потрапляє точка, без інтерполяції (для карт класів, як покрив землі).
+    pub fn value_nearest(&self, p: &LatLon) -> Option<f64> {
+        let fx = ((p.lon - self.xll) / self.cell_lon).floor();
+        let fy = ((p.lat - self.yll) / self.cell_lat).floor();
+        if fx < 0.0 || fy < 0.0 || fx >= self.ncols as f64 || fy >= self.nrows as f64 {
+            return None;
+        }
+        self.value(fx as usize, fy as usize)
+    }
+
     fn value(&self, col: usize, row_from_south: usize) -> Option<f64> {
         let row = self.nrows - 1 - row_from_south;
         let v = self.data[row * self.ncols + col] as f64;
