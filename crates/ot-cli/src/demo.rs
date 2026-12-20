@@ -83,6 +83,12 @@ pub fn run(
         println!("\n━━ 2б. Місцевість із супутника: узбіччя, крони, сітки, під'їзд полем ━━");
         terrain_section(ui, data, &s, &ua, from, out, &mut rep)?;
     }
+    if data.join("multimodal/rail.geojson").exists() {
+        println!(
+            "\n━━ 2в. Залізниця, вода й перевантаження; ЛЕП, сітки й мости на всьому шляху ━━"
+        );
+        multimodal_section(data, out, &mut rep)?;
+    }
 
     println!("\n━━ 3. Публіцист: дозволи й погодження ━━");
     let plan = ot_publicist::plan(&[(&ua, &a)]);
@@ -440,6 +446,78 @@ fn real_section(
         r.terrain_fixes,
         r.lidar_fixes,
         r.spoofed_fixes_accepted
+    )
+    .ok();
+    Ok(())
+}
+
+fn multimodal_section(data: &Path, out: &Path, rep: &mut String) -> Result<()> {
+    let m = data.join("multimodal");
+    let args = |allow: bool| crate::multimodal::MmArgs {
+        shipment: data.join("shipments/bulldozer_lowbed.json"),
+        roads: m.join("roads.geojson"),
+        rail: Some(m.join("rail.geojson")),
+        water: Some(m.join("water.geojson")),
+        terminals: m.join("terminals.geojson"),
+        vehicles: m.join("vehicles.json"),
+        hazards: None,
+        dem: None,
+        overhead_marks: Some(m.join("overhead_marks.geojson")),
+        mode_obstacles: None,
+        rules: None,
+        modes_rules: None,
+        from: "50.400,30.500".into(),
+        to: "49.745,31.470".into(),
+        allow_power_line_lift: allow,
+        max_terminal_km: 150.0,
+        out: Some(out.join(if allow {
+            "multimodal_lift"
+        } else {
+            "multimodal"
+        })),
+    };
+    let c = crate::multimodal::cmd_multimodal(&args(false))?;
+    println!("\nТе саме, якщо дозволити підняття дротів власником лінії як окремий крок:");
+    let c2 = crate::multimodal::cmd_multimodal(&args(true))?;
+    writeln!(
+        rep,
+        "\n## Дорога, залізниця чи вода (демо, вигадані дані)\n\nБульдозер з бази в Києві до Канева. Дорогами без погоджень не проїхати: {}.\n",
+        c.rejected
+            .iter()
+            .find(|r| r.0 == "Лише дорога")
+            .map(|r| r.1.clone())
+            .unwrap_or_else(|| "дорожній варіант є".into())
+    )
+    .ok();
+    for (i, o) in c.options.iter().enumerate() {
+        writeln!(
+            rep,
+            "- {}{} — {}, перевантажень {}, місць «заміряти» {}, кроків дозволів {}",
+            if c.recommended == Some(i) {
+                "**найкращий за оцінкою:** "
+            } else {
+                ""
+            },
+            o.label,
+            ot_multimodal::report::hours(o.total_hours),
+            o.transfers.len(),
+            o.unknowns,
+            o.permits.items.len()
+        )
+        .ok();
+    }
+    if let Some(r) = c2.options.iter().find(|o| o.label == "Лише дорога") {
+        writeln!(
+            rep,
+            "\nЯкщо власник лінії підніме дроти (окремий крок у плані дозволів, місць: {}), дорогою — {}.",
+            r.coordinations,
+            ot_multimodal::report::hours(r.total_hours)
+        )
+        .ok();
+    }
+    writeln!(
+        rep,
+        "\nПовні звіти: `multimodal/porivnyannya.md`, `multimodal_lift/porivnyannya.md`. Час — оцінка за припущеннями, не норма.\n"
     )
     .ok();
     Ok(())

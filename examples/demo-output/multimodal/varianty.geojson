@@ -1,0 +1,314 @@
+{
+  "attribution": [],
+  "features": [
+    {
+      "geometry": {
+        "coordinates": [
+          [
+            30.5,
+            50.4
+          ],
+          [
+            30.53,
+            50.42
+          ],
+          [
+            30.64,
+            50.44
+          ]
+        ],
+        "type": "LineString"
+      },
+      "properties": {
+        "from": "початок",
+        "label": "Через залізницю",
+        "length_km": 11.2,
+        "mode": "road",
+        "option": 1,
+        "recommended": true,
+        "to": "Вантажна станція Дарниця (демо)",
+        "vehicle": "Сідельний тягач 6×4 (демо) + Низькорамний напівпричіп (трал), 3 осі (демо)"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": {
+        "coordinates": [
+          [
+            30.64,
+            50.44
+          ],
+          [
+            30.8,
+            50.1
+          ],
+          [
+            31.01,
+            49.66
+          ],
+          [
+            31.44,
+            49.752
+          ]
+        ],
+        "type": "LineString"
+      },
+      "properties": {
+        "from": "Вантажна станція Дарниця (демо)",
+        "label": "Через залізницю",
+        "length_km": 123.2,
+        "mode": "rail",
+        "option": 1,
+        "recommended": true,
+        "to": "Станція Канів (демо)",
+        "vehicle": "Транспортер з низькою площадкою (демо) (колія 1520 мм)"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": {
+        "coordinates": [
+          [
+            31.44,
+            49.752
+          ],
+          [
+            31.47,
+            49.745
+          ]
+        ],
+        "type": "LineString"
+      },
+      "properties": {
+        "from": "Станція Канів (демо)",
+        "label": "Через залізницю",
+        "length_km": 2.3,
+        "mode": "road",
+        "option": 1,
+        "recommended": true,
+        "to": "місце призначення",
+        "vehicle": "Сідельний тягач 6×4 (демо) + Низькорамний напівпричіп (трал), 3 осі (демо)"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": {
+        "coordinates": [
+          30.72,
+          50.27
+        ],
+        "type": "Point"
+      },
+      "properties": {
+        "height_m": null,
+        "kind": "bridge",
+        "label_uk": "міст / шляхопровід",
+        "mode": "rail",
+        "need_m": 4.3,
+        "option": 1,
+        "place": "Дарниця — Миронівка (демо)",
+        "status": "висота невідома — заміряти й запитати власника"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": {
+        "coordinates": [
+          30.515,
+          50.41
+        ],
+        "type": "Point"
+      },
+      "properties": {
+        "height_m": 4.6,
+        "kind": "anti_drone_net",
+        "label_uk": "протидронова сітка",
+        "mode": "road",
+        "need_m": 4.3999999999999995,
+        "option": 1,
+        "place": "вул. Базова (демо)",
+        "status": "висоти достатньо"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": {
+        "coordinates": [
+          31.225,
+          49.706
+        ],
+        "type": "Point"
+      },
+      "properties": {
+        "height_m": 9.0,
+        "kind": "power_line",
+        "label_uk": "ЛЕП",
+        "mode": "rail",
+        "need_m": 4.3,
+        "option": 1,
+        "place": "Миронівка — Канів (демо)",
+        "status": "висоти достатньо"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": {
+        "coordinates": [
+          [
+            30.5,
+            50.4
+          ],
+          [
+            30.53,
+            50.42
+          ],
+          [
+            30.52,
+            50.47
+          ]
+        ],
+        "type": "LineString"
+      },
+      "properties": {
+        "from": "початок",
+        "label": "Через воду",
+        "length_km": 8.7,
+        "mode": "road",
+        "option": 2,
+        "recommended": false,
+        "to": "Річковий порт Київ (демо)",
+        "vehicle": "Сідельний тягач 6×4 (демо) + Низькорамний напівпричіп (трал), 3 осі (демо)"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": {
+        "coordinates": [
+          [
+            30.52,
+            50.47
+          ],
+          [
+            30.65,
+            50.3
+          ],
+          [
+            30.98,
+            50.05
+          ],
+          [
+            31.4,
+            49.8
+          ],
+          [
+            31.43,
+            49.785
+          ],
+          [
+            31.46,
+            49.76
+          ]
+        ],
+        "type": "LineString"
+      },
+      "properties": {
+        "from": "Річковий порт Київ (демо)",
+        "label": "Через воду",
+        "length_km": 104.6,
+        "mode": "water",
+        "option": 2,
+        "recommended": false,
+        "to": "Причал Канів (демо)",
+        "vehicle": "Баржа-площадка з рампою (демо) (автопоїзд на палубі)"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": {
+        "coordinates": [
+          [
+            31.46,
+            49.76
+          ],
+          [
+            31.47,
+            49.745
+          ]
+        ],
+        "type": "LineString"
+      },
+      "properties": {
+        "from": "Причал Канів (демо)",
+        "label": "Через воду",
+        "length_km": 1.8,
+        "mode": "road",
+        "option": 2,
+        "recommended": false,
+        "to": "місце призначення",
+        "vehicle": "Сідельний тягач 6×4 (демо) + Низькорамний напівпричіп (трал), 3 осі (демо)"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": {
+        "coordinates": [
+          30.515,
+          50.41
+        ],
+        "type": "Point"
+      },
+      "properties": {
+        "height_m": 4.6,
+        "kind": "anti_drone_net",
+        "label_uk": "протидронова сітка",
+        "mode": "road",
+        "need_m": 4.3999999999999995,
+        "option": 2,
+        "place": "вул. Базова (демо)",
+        "status": "висоти достатньо"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": {
+        "coordinates": [
+          30.559,
+          50.419
+        ],
+        "type": "Point"
+      },
+      "properties": {
+        "height_m": 9.0,
+        "kind": "bridge",
+        "label_uk": "міст / шляхопровід",
+        "mode": "water",
+        "need_m": 6.6425033171163195,
+        "option": 2,
+        "place": "Дніпро (демо)",
+        "status": "висоти достатньо"
+      },
+      "type": "Feature"
+    },
+    {
+      "geometry": {
+        "coordinates": [
+          30.611,
+          50.351
+        ],
+        "type": "Point"
+      },
+      "properties": {
+        "height_m": 22.0,
+        "kind": "power_line",
+        "label_uk": "ЛЕП",
+        "mode": "water",
+        "need_m": 6.6425033171163195,
+        "option": 2,
+        "place": "Дніпро (демо)",
+        "status": "висоти достатньо"
+      },
+      "type": "Feature"
+    }
+  ],
+  "type": "FeatureCollection"
+}

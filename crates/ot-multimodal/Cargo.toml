@@ -1,0 +1,15 @@
+[package]
+name = "ot-multimodal"
+description = "Мультимодальні маршрути для негабариту: дорога, залізниця, вода, перевантаження, перешкоди над шляхом, порівняння варіантів"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+ot-core.workspace = true
+ot-maps.workspace = true
+ot-hazards.workspace = true
+ot-routing.workspace = true
+ot-rules.workspace = true
+ot-publicist.workspace = true
+serde.workspace = true
+serde_json.workspace = true

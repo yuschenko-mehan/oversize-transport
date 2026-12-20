@@ -1,0 +1,136 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "kp",
+    "name": "Річковий порт Київ (демо)",
+    "modes": [
+     "road",
+     "water",
+     "rail"
+    ],
+    "equipment": [
+     {
+      "kind": "crane",
+      "capacity_t": 40
+     },
+     {
+      "kind": "roro_ramp",
+      "capacity_t": 80
+     }
+    ],
+    "verified": true,
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "note": "",
+    "gauges_mm": [
+     1520
+    ],
+    "quay_max_draught_m": 3.0
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     30.52,
+     50.47
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "da",
+    "name": "Вантажна станція Дарниця (демо)",
+    "modes": [
+     "road",
+     "rail"
+    ],
+    "equipment": [
+     {
+      "kind": "end_ramp",
+      "capacity_t": 60
+     },
+     {
+      "kind": "crane",
+      "capacity_t": 25
+     }
+    ],
+    "verified": true,
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "note": "",
+    "gauges_mm": [
+     1520
+    ]
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     30.64,
+     50.44
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "knp",
+    "name": "Причал Канів (демо)",
+    "modes": [
+     "road",
+     "water"
+    ],
+    "equipment": [
+     {
+      "kind": "roro_ramp",
+      "capacity_t": 60
+     },
+     {
+      "kind": "crane",
+      "capacity_t": 30
+     }
+    ],
+    "verified": true,
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "note": "",
+    "quay_max_draught_m": 2.5
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     31.46,
+     49.76
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "kns",
+    "name": "Станція Канів (демо)",
+    "modes": [
+     "road",
+     "rail"
+    ],
+    "equipment": [
+     {
+      "kind": "end_ramp"
+     }
+    ],
+    "verified": false,
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "note": "допустима маса на рампі невідома",
+    "gauges_mm": [
+     1520
+    ]
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     31.44,
+     49.752
+    ]
+   }
+  }
+ ]
+}

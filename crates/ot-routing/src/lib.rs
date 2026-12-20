@@ -175,6 +175,9 @@ pub struct RoutePlan {
     pub terrain: Option<TerrainReport>,
     /// Під'їзд поза дорогою на початку й у кінці, якщо точки далеко від доріг.
     pub access: Vec<AccessPlan>,
+    /// Індекси ребер дорожнього графа по черзі (для подальших перевірок, наприклад дротів над дорогою).
+    #[serde(skip)]
+    pub edges: Vec<usize>,
 }
 
 /// Підсумок по місцевості вздовж маршруту.
@@ -864,6 +867,7 @@ impl<'a> Planner<'a> {
             attribution,
             terrain,
             access,
+            edges: chain,
         })
     }
 }

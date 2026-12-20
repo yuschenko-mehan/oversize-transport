@@ -3,6 +3,7 @@
 mod community;
 mod demo;
 mod maps;
+mod multimodal;
 mod util;
 
 use clap::{Parser, Subcommand};
@@ -85,6 +86,19 @@ enum MapsCmd {
         obstacles: Option<PathBuf>,
         #[arg(long = "at", required = true)]
         at: Vec<String>,
+    },
+    /// Імпортувати з OpenStreetMap залізниці, судноплавні водні шляхи й кандидатів на перевантаження
+    /// (станції, порти, крани) у rail.geojson, water.geojson і terminals_osm.geojson, з перетинами ЛЕП і мостів
+    ImportModes {
+        #[arg(long)]
+        osm: PathBuf,
+        #[arg(long, default_value = "kyiv")]
+        area: String,
+        #[arg(long)]
+        out: PathBuf,
+        /// Усі річки, а не лише позначені як судноплавні (CEMT, ship=yes, maxdraught, фарватер)
+        #[arg(long)]
+        all_rivers: bool,
     },
     /// Висота рельєфу в точках: перевірка завантажених тайлів
     DemProbe {
@@ -294,6 +308,55 @@ enum Cmd {
         #[command(subcommand)]
         cmd: community::CommunityCmd,
     },
+    /// Порівняння варіантів: лише дорога, через залізницю, через воду, змішаний — з перевантаженнями,
+    /// перешкодами над шляхом (ЛЕП, контактна мережа, сітки, крони, мости) і планом дозволів для кожного
+    Multimodal {
+        #[arg(long)]
+        shipment: PathBuf,
+        #[arg(long)]
+        roads: PathBuf,
+        /// Залізниця (GeoJSON, наприклад rail.geojson з `maps import-modes`)
+        #[arg(long)]
+        rail: Option<PathBuf>,
+        /// Водні шляхи (GeoJSON)
+        #[arg(long)]
+        water: Option<PathBuf>,
+        /// Точки перевантаження (GeoJSON з кранами й рампами)
+        #[arg(long)]
+        terminals: PathBuf,
+        /// Вагони й судна з паспортними даними (JSON)
+        #[arg(long)]
+        vehicles: PathBuf,
+        #[arg(long)]
+        hazards: Option<PathBuf>,
+        #[arg(long)]
+        dem: Option<PathBuf>,
+        /// Позначки над дорогою: сітки, крони (як у `route --overhead-marks`)
+        #[arg(long)]
+        overhead_marks: Option<PathBuf>,
+        /// Заміряні перешкоди над коліями й водою: ЛЕП, кабелі, мости (точки або лінії з kind, height_m)
+        #[arg(long)]
+        mode_obstacles: Option<PathBuf>,
+        /// Дорожні правила (UA, PL, GENERIC або файл); за замовчуванням — з файлу перевезення
+        #[arg(long)]
+        rules: Option<String>,
+        /// Правила залізниці, води й перешкод (UA, PL, GENERIC або файл)
+        #[arg(long)]
+        modes_rules: Option<String>,
+        #[arg(long)]
+        from: String,
+        #[arg(long)]
+        to: String,
+        /// Планувати проїзд під дротами, нижчими за потрібне, з окремим кроком «підняти чи відключити» у власника
+        #[arg(long)]
+        allow_power_line_lift: bool,
+        /// Точки перевантаження шукати в межах стількох км від початку й кінця
+        #[arg(long, default_value_t = 150.0)]
+        max_terminal_km: f64,
+        /// Тека для звіту porivnyannya.md і varianty.geojson
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
     /// Перелік і вміст вбудованих правил країн
     Rules {
         /// Показати правила країни (UA, PL, GENERIC)
@@ -451,6 +514,44 @@ fn run(cli: Cli) -> Result<()> {
             allow_remote,
             outbox,
         }),
+        Cmd::Multimodal {
+            shipment,
+            roads,
+            rail,
+            water,
+            terminals,
+            vehicles,
+            hazards,
+            dem,
+            overhead_marks,
+            mode_obstacles,
+            rules,
+            modes_rules,
+            from,
+            to,
+            allow_power_line_lift,
+            max_terminal_km,
+            out,
+        } => multimodal::cmd_multimodal(&multimodal::MmArgs {
+            shipment,
+            roads,
+            rail,
+            water,
+            terminals,
+            vehicles,
+            hazards,
+            dem,
+            overhead_marks,
+            mode_obstacles,
+            rules,
+            modes_rules,
+            from,
+            to,
+            allow_power_line_lift,
+            max_terminal_km,
+            out,
+        })
+        .map(|_| ()),
         Cmd::Rules { show } => util::cmd_rules(show.as_deref()),
         Cmd::Sample { out } => util::cmd_sample(&out),
     }
@@ -503,6 +604,12 @@ fn run_maps(cmd: MapsCmd) -> Result<()> {
             no_regions,
             no_landmarks,
         ),
+        MapsCmd::ImportModes {
+            osm,
+            area,
+            out,
+            all_rivers,
+        } => multimodal::cmd_import_modes(&osm, &BBox::named_or_parse(&area)?, &out, all_rivers),
         MapsCmd::DemProbe { dem, at } => {
             let pts = at
                 .iter()

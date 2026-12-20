@@ -1,0 +1,17 @@
+{
+  "code": "GENERIC",
+  "name": "Шаблон: залізниця, вода, перевантаження, перешкоди над шляхом",
+  "status": "чернетка-шаблон: заповніть для своєї країни з офіційних джерел",
+  "rail": {"gauge_mm": 1435, "loading_gauge": null, "contact_wire": null},
+  "water": {"bridge_safety_margin_m": 0.30, "note": "Запас під мостом — з примітки ЄКМТ 1992 р.; уточніть місцеві вимоги.", "sources": []},
+  "overhead": {"road_wire_min_m": [], "note": "Заповніть місцеві норми відстаней від проводів.", "sources": []},
+  "assumptions": {"rail_speed_kmh": 25.0, "water_speed_kmh": 9.0, "crane_transfer_h": 4.0, "ramp_transfer_h": 2.0, "lock_passage_h": 2.0, "rail_dispatch_h": 48.0, "water_dispatch_h": 48.0, "note": "Припущення для порівняння, не норми."},
+  "requirements": [
+    {"id": "gen_rail", "kind": "railway_approval", "title": "Погодження негабаритного вантажу з управителем залізничної інфраструктури", "authority": "Управитель інфраструктури / перевізник", "where_to_apply": "Через перевізника", "why_there": "Габарити споруд на маршруті знає лише власник інфраструктури", "when": {"flag": "rail_used"}, "next_step": "Знайти перевізника й управителя інфраструктури", "mandatory": true},
+    {"id": "gen_water", "kind": "permit", "title": "Погодження з адміністрацією водного шляху / капітаном порту", "authority": "Адміністрація водного шляху", "where_to_apply": "Порт відправлення", "why_there": "Глибини, шлюзи, мости й обмеження судноплавства", "when": {"flag": "water_used"}, "next_step": "Уточнити стан судноплавства на дату", "mandatory": true},
+    {"id": "gen_overhead_lift", "kind": "utilities_approval", "title": "Підняття чи відключення ліній над маршрутом", "authority": "Власники ліній", "where_to_apply": "Кожен власник лінії", "why_there": "Лише власник може підняти чи відключити лінію", "when": {"flag": "overhead_lift"}, "next_step": "Надіслати власникам координати й висоту вантажу", "mandatory": true},
+    {"id": "gen_overhead_measure", "kind": "safety", "title": "Замір висоти перед перешкодами з невідомою висотою", "authority": "Екіпаж", "where_to_apply": "На маршруті", "why_there": "Невідома висота — не означає «можна»", "when": {"flag": "overhead_unknown"}, "next_step": "Позначити ці місця в навігації", "mandatory": true}
+  ],
+  "sources": [],
+  "notes": []
+}

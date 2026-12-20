@@ -1,0 +1,165 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Дніпро (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "waterway": "river",
+    "CEMT": "Va",
+    "maxdraught": 2.6,
+    "overhead": [
+     {
+      "kind": "bridge",
+      "lat": 50.419,
+      "lon": 30.559,
+      "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+      "height_m": 9.0,
+      "name": "міст (демо)"
+     },
+     {
+      "kind": "power_line",
+      "lat": 50.351,
+      "lon": 30.611,
+      "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+      "height_m": 22.0,
+      "voltage_kv": 330,
+      "name": "перехід ЛЕП 330 кВ (демо)"
+     }
+    ]
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.52,
+      50.47
+     ],
+     [
+      30.65,
+      50.3
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Дніпро (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "waterway": "river",
+    "CEMT": "Va",
+    "maxdraught": 2.6
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.65,
+      50.3
+     ],
+     [
+      30.98,
+      50.05
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Дніпро (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "waterway": "river",
+    "CEMT": "Va",
+    "maxdraught": 2.6
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.98,
+      50.05
+     ],
+     [
+      31.4,
+      49.8
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Канівський шлюз (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "waterway": "river",
+    "lock": true,
+    "maxlength": 270,
+    "maxwidth": 18,
+    "maxdraught": 2.6,
+    "lock_name": "Канівський (демо; камера 270×18 м за даними РІС, 2020)"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      31.4,
+      49.8
+     ],
+     [
+      31.43,
+      49.785
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Дніпро (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "waterway": "river",
+    "CEMT": "Va",
+    "maxdraught": 2.6
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      31.43,
+      49.785
+     ],
+     [
+      31.46,
+      49.76
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Дніпро нижче (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "waterway": "river",
+    "closed": true,
+    "closed_reason": "демо-позначка закритої ділянки"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      31.46,
+      49.76
+     ],
+     [
+      32.0,
+      49.4
+     ]
+    ]
+   }
+  }
+ ]
+}

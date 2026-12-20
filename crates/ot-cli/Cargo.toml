@@ -19,6 +19,7 @@ ot-routing.workspace = true
 ot-ai.workspace = true
 ot-publicist.workspace = true
 ot-documents.workspace = true
+ot-multimodal.workspace = true
 ot-community.workspace = true
 clap.workspace = true
 serde_json.workspace = true

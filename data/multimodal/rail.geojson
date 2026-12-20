@@ -1,0 +1,123 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Під'їзна колія порту (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "railway": "rail",
+    "gauge": "1520",
+    "service": "spur"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.52,
+      50.47
+     ],
+     [
+      30.64,
+      50.44
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Дарниця — Миронівка (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "railway": "rail",
+    "gauge": "1520",
+    "electrified": "contact_line",
+    "voltage": "3000",
+    "frequency": "0",
+    "usage": "main",
+    "overhead": [
+     {
+      "kind": "bridge",
+      "lat": 50.27,
+      "lon": 30.72,
+      "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+      "name": "шляхопровід над колією (демо, висота невідома)"
+     }
+    ]
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.64,
+      50.44
+     ],
+     [
+      30.8,
+      50.1
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Дарниця — Миронівка (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "railway": "rail",
+    "gauge": "1520",
+    "electrified": "contact_line",
+    "voltage": "3000",
+    "frequency": "0",
+    "usage": "main"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.8,
+      50.1
+     ],
+     [
+      31.01,
+      49.66
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Миронівка — Канів (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "railway": "rail",
+    "gauge": "1520",
+    "usage": "branch",
+    "overhead": [
+     {
+      "kind": "power_line",
+      "lat": 49.706,
+      "lon": 31.225,
+      "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+      "height_m": 9.0,
+      "voltage_kv": 110,
+      "name": "ЛЕП 110 кВ (демо)"
+     }
+    ]
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      31.01,
+      49.66
+     ],
+     [
+      31.44,
+      49.752
+     ]
+    ]
+   }
+  }
+ ]
+}

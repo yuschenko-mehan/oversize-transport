@@ -1,0 +1,344 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "вул. Базова (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "region": "м. Київ",
+    "urban": true,
+    "highway": "primary"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.5,
+      50.4
+     ],
+     [
+      30.53,
+      50.42
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Під'їзд до порту (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "region": "м. Київ",
+    "urban": true,
+    "highway": "secondary"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.53,
+      50.42
+     ],
+     [
+      30.52,
+      50.47
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Під'їзд до станції (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "region": "м. Київ",
+    "urban": true,
+    "highway": "secondary"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.53,
+      50.42
+     ],
+     [
+      30.64,
+      50.44
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Траса М-демо",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "region": "Київська",
+    "highway": "trunk",
+    "power_line_crossing": true
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.53,
+      50.42
+     ],
+     [
+      30.9,
+      50.2
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Траса М-демо",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "region": "Київська",
+    "highway": "trunk"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.9,
+      50.2
+     ],
+     [
+      31.25,
+      49.95
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Траса М-демо",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "region": "Черкаська",
+    "highway": "trunk"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      31.25,
+      49.95
+     ],
+     [
+      31.42,
+      49.76
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Лісова дорога (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "region": "Київська",
+    "highway": "secondary"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.9,
+      50.2
+     ],
+     [
+      31.3,
+      50.05
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Лісова дорога (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "region": "Черкаська",
+    "highway": "secondary",
+    "power_line_height_m": 5.2
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      31.3,
+      50.05
+     ],
+     [
+      31.42,
+      49.76
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Далека об'їзна (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "region": "Київська",
+    "highway": "secondary"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      30.53,
+      50.42
+     ],
+     [
+      31.2,
+      50.55
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Далека об'їзна (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "region": "Київська",
+    "highway": "secondary",
+    "power_line_height_m": 4.0
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      31.2,
+      50.55
+     ],
+     [
+      31.23,
+      50.54
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Далека об'їзна (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "region": "Черкаська",
+    "highway": "secondary"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      31.23,
+      50.54
+     ],
+     [
+      31.7,
+      50.1
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Далека об'їзна (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "region": "Черкаська",
+    "highway": "secondary"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      31.7,
+      50.1
+     ],
+     [
+      31.42,
+      49.76
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Під'їзд у Каневі (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "region": "Черкаська",
+    "urban": true,
+    "highway": "primary"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      31.42,
+      49.76
+     ],
+     [
+      31.47,
+      49.745
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "До причалу (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "region": "Черкаська",
+    "urban": true,
+    "highway": "residential"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      31.47,
+      49.745
+     ],
+     [
+      31.46,
+      49.76
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "До станції (демо)",
+    "source": "ДЕМО-дані: вигадано для перевірки програми, не реальні",
+    "region": "Черкаська",
+    "urban": true,
+    "highway": "residential"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      31.47,
+      49.745
+     ],
+     [
+      31.44,
+      49.752
+     ]
+    ]
+   }
+  }
+ ]
+}

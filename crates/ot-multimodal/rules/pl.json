@@ -1,0 +1,84 @@
+{
+  "code": "PL",
+  "name": "Polska / Польща — залізниця, вода, перевантаження, перешкоди над шляхом",
+  "status": "чернетка для перевірки: зібрано з відкритих джерел 20.12.2026; габарит навантаження й умови негабариту не заповнені — уточнити в PKP PLK",
+  "rail": {
+    "gauge_mm": 1435,
+    "loading_gauge": null,
+    "contact_wire": null
+  },
+  "water": {
+    "bridge_safety_margin_m": 0.30,
+    "note": "Примітка ЄКМТ 1992 р. про запас 30 см; конкретні вимоги — у адміністрації водного шляху.",
+    "sources": ["cemt_1992"]
+  },
+  "overhead": {"road_wire_min_m": [], "note": "Норми відстаней від проводів до дороги в Польщі не заповнено — лише замір і погодження з власником лінії.", "sources": []},
+  "assumptions": {
+    "rail_speed_kmh": 25.0,
+    "water_speed_kmh": 9.0,
+    "crane_transfer_h": 4.0,
+    "ramp_transfer_h": 2.0,
+    "lock_passage_h": 2.0,
+    "rail_dispatch_h": 48.0,
+    "water_dispatch_h": 48.0,
+    "note": "Припущення для порівняння, не норми."
+  },
+  "requirements": [
+    {
+      "id": "pl_rail_extraordinary",
+      "kind": "railway_approval",
+      "title": "Przesyłka nadzwyczajna — погодження перевезення негабаритного вантажу з управителем інфраструктури",
+      "authority": "PKP Polskie Linie Kolejowe S.A. (через перевізника, наприклад PKP Cargo) — уточнити",
+      "where_to_apply": "Перевізник подає запит управителю інфраструктури за правилами Regulamin sieci",
+      "why_there": "Управитель інфраструктури перевіряє габарити наближення будівель на маршруті й призначає умови руху",
+      "when": {"flag": "rail_used"},
+      "risks": ["Габарит навантаження в системі для Польщі не заповнено — кожне перевезення вважається таким, що потребує перевірки", "Строк погодження невідомий"],
+      "next_step": "Обрати перевізника в Польщі й передати йому креслення розміщення вантажу",
+      "mandatory": true,
+      "sources": ["plk_regulamin"]
+    },
+    {
+      "id": "pl_overhead_lift",
+      "kind": "utilities_approval",
+      "title": "Підняття чи відключення ліній над маршрутом (Польща)",
+      "authority": "Оператор мережі (OSD) або оператор передачі — уточнити для кожної лінії",
+      "where_to_apply": "Власник кожної лінії з переліку",
+      "why_there": "Лише власник може підняти чи відключити лінію",
+      "when": {"flag": "overhead_lift"},
+      "risks": ["Платно й потребує часу"],
+      "next_step": "Надіслати власникам ліній координати й висоту вантажу",
+      "mandatory": true,
+      "sources": []
+    },
+    {
+      "id": "pl_water_authority",
+      "kind": "permit",
+      "title": "Погодження перевезення на внутрішніх водних шляхах (Польща)",
+      "authority": "Адміністрація водного шляху (Wody Polskie / Urząd Żeglugi Śródlądowej — уточнити)",
+      "where_to_apply": "За ділянкою маршруту",
+      "why_there": "Стан фарватеру, шлюзи й мости перевіряє адміністрація водного шляху",
+      "when": {"flag": "water_used"},
+      "risks": ["Глибини на польських річках сильно залежать від рівня води"],
+      "next_step": "Уточнити глибини й графік шлюзів на дату",
+      "mandatory": true,
+      "sources": []
+    },
+    {
+      "id": "pl_overhead_measure",
+      "kind": "safety",
+      "title": "Замір висоти лідаром перед перешкодами з невідомою висотою",
+      "authority": "Екіпаж і супровід",
+      "where_to_apply": "На маршруті",
+      "why_there": "Невідома висота — не означає «можна»",
+      "when": {"flag": "overhead_unknown"},
+      "next_step": "Позначити ці місця в навігації",
+      "mandatory": true,
+      "sources": []
+    }
+  ],
+  "sources": [
+    {"id": "plk_regulamin", "title": "PKP PLK: Regulamin sieci (проєкт на 2023–2024) — розділи про przesyłki nadzwyczajne; перевірити чинний", "url": "https://www.plk-sa.pl/files/public/user_upload/pdf/Reg_przydzielania_tras/Projekt_Regulaminu_sieci_2023-2024/Projekt_Regulaminu_23-24.pdf", "checked": "2026-12-20 (лише назва документа)"},
+    {"id": "cemt_1992", "title": "Резолюція ЄКМТ № 92/2 про класифікацію внутрішніх водних шляхів", "url": "https://www.itf-oecd.org/sites/default/files/docs/wat19922e.pdf", "checked": "2026-12-20"}
+  ],
+  "notes": ["Колія в Польщі 1435 мм: вагони колії 1520 мм далі прикордонних терміналів не йдуть (крім ліній широкої колії — уточнити)."]
+}

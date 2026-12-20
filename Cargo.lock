@@ -957,6 +957,7 @@ dependencies = [
  "ot-hazards",
  "ot-localization",
  "ot-maps",
+ "ot-multimodal",
  "ot-perception",
  "ot-publicist",
  "ot-routing",
@@ -1027,6 +1028,20 @@ dependencies = [
  "serde",
  "serde_json",
  "tiff",
+]
+
+[[package]]
+name = "ot-multimodal"
+version = "0.1.0"
+dependencies = [
+ "ot-core",
+ "ot-hazards",
+ "ot-maps",
+ "ot-publicist",
+ "ot-routing",
+ "ot-rules",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

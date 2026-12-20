@@ -32,6 +32,7 @@ ot-routing = { path = "crates/ot-routing" }
 ot-ai = { path = "crates/ot-ai" }
 ot-publicist = { path = "crates/ot-publicist" }
 ot-documents = { path = "crates/ot-documents" }
+ot-multimodal = { path = "crates/ot-multimodal" }
 ot-community = { path = "crates/ot-community" }
 
 [profile.dev]
