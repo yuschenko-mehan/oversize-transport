@@ -179,7 +179,7 @@ pub enum CommunityCmd {
         #[arg(long)]
         no_forward: bool,
     },
-    /// Запустити сервер групи або публічний ретранслятор
+    /// Запустити сервер групи (наприклад, на ноутбуці в колоні) або публічний ретранслятор
     Serve {
         #[arg(long, default_value = "127.0.0.1:8787")]
         listen: String,
@@ -188,7 +188,7 @@ pub enum CommunityCmd {
         state: Option<PathBuf>,
         #[arg(long, default_value = "group")]
         channel: String,
-        /// Пароль групи (або змінна OT_COMMUNITY_TOKEN); для сервера групи обов'язковий
+        /// Пароль групи (або змінна OT_COMMUNITY_TOKEN); без нього програма створить випадковий і покаже його
         #[arg(long)]
         token: Option<String>,
     },
@@ -791,21 +791,49 @@ pub fn run(cmd: CommunityCmd, dir: &Path) -> Result<()> {
             channel,
             token: t,
         } => {
+            let accept = Visibility::parse(&channel)?;
+            let mut tok = token(t);
+            if accept == Visibility::Group && tok.is_none() {
+                let mut b = [0u8; 12];
+                ot_community::identity::fill_random(&mut b)?;
+                let t = ot_community::identity::to_hex(&b);
+                println!("Пароль групи на цей запуск: {t}");
+                println!("  (передайте його водіям колони усно чи в особистому повідомленні; не в загальний чат)");
+                tok = Some(t);
+            }
             let cfg = ServeConfig {
                 listen: listen.clone(),
                 state_file: state.unwrap_or_else(|| dir.join("relay.json")),
-                accept: Visibility::parse(&channel)?,
-                token: token(t),
+                accept,
+                token: tok,
             };
             println!(
                 "Сервер ({}) слухає {listen}; стан — {}. IP-адреси не записуються. Ctrl+C — зупинити.",
                 cfg.accept.label_uk(),
                 cfg.state_file.display()
             );
+            let port = listen.rsplit(':').next().unwrap_or("8787");
+            if listen.starts_with("0.0.0.0") {
+                if let Some(ip) = lan_ip() {
+                    println!("Водії колони синхронізуються так:");
+                    println!("  oversize community sync --url http://{ip}:{port} --token <пароль>");
+                }
+            } else if listen.starts_with("127.") || listen.starts_with("localhost") {
+                println!("Сервер доступний лише на цьому комп'ютері. Для колони: --listen 0.0.0.0:{port}");
+            }
             serve(&cfg)?;
         }
     }
     Ok(())
+}
+
+/// Адреса цього комп'ютера в локальній мережі (точка доступу колони). Пакети не надсилаються:
+/// UDP-«з'єднання» лише обирає мережевий інтерфейс.
+fn lan_ip() -> Option<std::net::IpAddr> {
+    let sock = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    sock.connect("192.168.255.255:9").ok()?;
+    let ip = sock.local_addr().ok()?.ip();
+    (!ip.is_unspecified() && !ip.is_loopback()).then_some(ip)
 }
 
 fn run_radio(cmd: RadioCmd, dir: &Path, now: i64) -> Result<()> {
