@@ -314,7 +314,17 @@ fn real_section(
         return Ok(());
     }
     let lm = landmarks.exists().then_some(landmarks.as_path());
-    let r = cmd_localize_route(&route_file, lm, dem.as_deref(), 30.0, 7)?;
+    let r = cmd_localize_route(
+        &route_file,
+        lm,
+        dem.as_deref(),
+        &ot_localization::route_sim::RouteSimOptions {
+            max_length_m: 30_000.0,
+            seed: 7,
+            ..Default::default()
+        },
+        false,
+    )?;
     writeln!(
         rep,
         "Навігація без GPS уздовж {:.0} км маршруту (рельєф: {}; орієнтири: {}; датчики симульовані): похибка в кінці {:.1} м проти {:.1} м лише за одометрією, найбільша {:.1} м; звірок з рельєфом {}, з орієнтирами {}; підмінених фіксів GNSS прийнято: {}.\n",

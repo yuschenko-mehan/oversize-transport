@@ -9,17 +9,22 @@
 //!
 //! GNSS — лише необов'язкове джерело, якому не довіряють наосліп: [`gnss::GnssGuard`]
 //! відкидає стрибки, неможливі швидкості й узгоджені зсуви, характерні для підміни (спуфінгу).
+//! Кілька систем (GPS, ГЛОНАСС, Galileo, BeiDou) звіряються ще й між собою ([`gnss::GnssGuard::check_multi`]),
+//! рядки приймача читає [`nmea`].
+//! Ще одне джерело — «сигнали нагоди» ([`rf`]): Wi-Fi, вишки мобільного зв'язку, радіостанції.
 
 pub mod ekf;
 pub mod gnss;
 pub mod icp;
 pub mod localizer;
+pub mod nmea;
+pub mod rf;
 pub mod route_sim;
 pub mod sim;
 pub mod terrain;
 
 pub use ekf::{Ekf, Pose2};
-pub use gnss::{GnssFix, GnssGuard, GnssTrust};
+pub use gnss::{Constellation, ConstellationFix, GnssFix, GnssGuard, GnssTrust, MultiCheck};
 pub use icp::{Icp2d, ScanMatch};
 pub use localizer::{Localizer, LocalizerStatus, PositionSource};
 pub use terrain::{HeightMap, TerrainMatcher};

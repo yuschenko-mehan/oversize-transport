@@ -175,6 +175,27 @@ enum Cmd {
         /// Скільки кілометрів маршруту проїхати
         #[arg(long, default_value_t = 15.0)]
         length_km: f64,
+        /// Кілька супутникових систем (GPS, ГЛОНАСС, Galileo, BeiDou) звіряються між собою; підміна б'є по GPS
+        #[arg(long)]
+        multi_gnss: bool,
+        /// З --multi-gnss: підміняти всі системи узгоджено
+        #[arg(long)]
+        spoof_all: bool,
+        /// Орієнтування за Wi-Fi і вишками мобільного зв'язку (симульованими вздовж маршруту)
+        #[arg(long)]
+        radio: bool,
+        /// Проїхати маршрут туди й назад (на зворотному шляху вивчені точки Wi-Fi допомагають)
+        #[arg(long)]
+        round_trip: bool,
+    },
+    /// Перевірка журналу GNSS-приймача (NMEA GGA): чи узгоджені GPS, ГЛОНАСС, Galileo, BeiDou між собою
+    GnssCheck {
+        /// Файл з рядками NMEA (приймач налаштований видавати окремі рішення систем: GPGGA, GLGGA, GAGGA, GBGGA)
+        #[arg(long)]
+        nmea: PathBuf,
+        /// Наскільки системи можуть розходитися, м
+        #[arg(long, default_value_t = 15.0)]
+        agree_m: f64,
     },
     /// Справжні офлайн-карти: завантаження OpenStreetMap і рельєфу Copernicus, імпорт, перевірка
     Maps {
@@ -330,13 +351,24 @@ fn run(cli: Cli) -> Result<()> {
             landmarks,
             dem,
             length_km,
+            multi_gnss,
+            spoof_all,
+            radio,
+            round_trip,
         } => match route {
             Some(r) => util::cmd_localize_route(
                 &r,
                 if no_lidar { None } else { landmarks.as_deref() },
                 dem.as_deref(),
-                length_km,
-                seed,
+                &ot_localization::route_sim::RouteSimOptions {
+                    max_length_m: length_km * 1000.0,
+                    seed,
+                    multi_gnss,
+                    spoof_all_systems: spoof_all,
+                    radio,
+                    ..Default::default()
+                },
+                round_trip,
             )
             .map(|_| ()),
             None => {
@@ -345,6 +377,7 @@ fn run(cli: Cli) -> Result<()> {
             }
         },
         Cmd::Maps { cmd } => run_maps(cmd),
+        Cmd::GnssCheck { nmea, agree_m } => util::cmd_gnss_check(&nmea, agree_m),
         Cmd::Zir {
             image,
             map_height,

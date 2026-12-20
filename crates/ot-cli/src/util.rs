@@ -747,6 +747,18 @@ pub fn print_route_sim(r: &ot_localization::route_sim::RouteSimResult) {
         "  GNSS: прийнято {}, відкинуто/підміна {}, глушіння {}, прийнято підмінених: {}",
         r.gnss_trusted, r.gnss_rejected_or_spoofed, r.gnss_jammed, r.spoofed_fixes_accepted
     );
+    if r.radio_fixes + r.radio_rejected + r.radio_emitters_learned > 0 {
+        println!(
+            "  радіо: вивчено точок Wi-Fi {}, поправок прийнято {}, відкинуто {}",
+            r.radio_emitters_learned, r.radio_fixes, r.radio_rejected
+        );
+    }
+    if r.constellation_outliers > 0 {
+        println!(
+            "  окрему систему відкинуто як розбіжну з іншими: {} разів",
+            r.constellation_outliers
+        );
+    }
     for e in &r.events {
         println!("  · {e}");
     }
@@ -776,11 +788,33 @@ pub fn cmd_localize_route(
     route: &Path,
     landmarks: Option<&Path>,
     dem: Option<&Path>,
-    length_km: f64,
-    seed: u64,
+    opts: &ot_localization::route_sim::RouteSimOptions,
+    round_trip: bool,
 ) -> Result<ot_localization::route_sim::RouteSimResult> {
-    use ot_localization::route_sim::{simulate_route, RouteSimOptions};
-    let line = route_line(route)?;
+    use ot_localization::route_sim::simulate_route;
+    let mut line = route_line(route)?;
+    if round_trip {
+        // обрізати до половини довжини поїздки й повернутися тією самою дорогою
+        let half = opts.max_length_m / 2.0;
+        let mut acc = 0.0;
+        for i in 1..line.len() {
+            let d = line[i - 1].haversine_m(&line[i]);
+            if acc + d >= half {
+                // точка розвороту точно на половині поїздки
+                let t = (half - acc) / d.max(1e-9);
+                let (a, b) = (line[i - 1], line[i]);
+                line.truncate(i);
+                line.push(LatLon::new(
+                    a.lat + t * (b.lat - a.lat),
+                    a.lon + t * (b.lon - a.lon),
+                ));
+                break;
+            }
+            acc += d;
+        }
+        let back: Vec<LatLon> = line.iter().rev().skip(1).copied().collect();
+        line.extend(back);
+    }
     let frame = ot_core::LocalFrame::new(line[0]);
     let path: Vec<(f64, f64)> = line.iter().map(|p| frame.to_xy(p)).collect();
     let near = ot_maps::BBox::around(&line, 0.01).expect("непорожній маршрут");
@@ -801,16 +835,11 @@ pub fn cmd_localize_route(
     let hm = d
         .as_ref()
         .map(|d| move |x: f64, y: f64| d.elevation(&frame.to_latlon(x, y)));
-    let opts = RouteSimOptions {
-        max_length_m: length_km * 1000.0,
-        seed,
-        ..Default::default()
-    };
     let r = simulate_route(
         &path,
         &lm,
         hm.as_ref().map(|f| f as &dyn ot_localization::HeightMap),
-        &opts,
+        opts,
     )
     .ok_or_else(|| Error::invalid("маршрут закороткий для симуляції"))?;
     print_route_sim(&r);
@@ -821,4 +850,51 @@ pub fn cmd_localize_route(
         println!("  Орієнтири: {}", ot_maps::attribution::OSM_SHORT);
     }
     Ok(r)
+}
+
+/// Журнал NMEA: епохи, де системи розходяться між собою, і ознаки глушіння.
+pub fn cmd_gnss_check(path: &Path, agree_m: f64) -> Result<()> {
+    use ot_localization::nmea::epochs;
+    use ot_localization::{Ekf, GnssGuard, GnssTrust, Pose2};
+    use std::collections::BTreeMap;
+    let text = std::fs::read_to_string(path)?;
+    let ep = epochs(&text);
+    let first = ep
+        .iter()
+        .flat_map(|e| e.1.iter())
+        .next()
+        .ok_or_else(|| Error::invalid("у файлі немає рядків GGA з рішенням"))?;
+    let frame = ot_core::LocalFrame::new(LatLon::new(first.lat, first.lon));
+    // приймач стоїть або рухається невідомо як: фільтр з великою невизначеністю, лише для звірки систем
+    let mut guard = GnssGuard::default();
+    let mut systems: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    let (mut agreed, mut split, mut jammed) = (0, 0, 0);
+    for (t, fixes) in &ep {
+        let cf: Vec<_> = fixes.iter().map(|f| f.to_fix(&frame, *t)).collect();
+        let ekf = Ekf::new(Pose2::new(cf[0].fix.x, cf[0].fix.y, 0.0), 1e4, 3.0);
+        let r = guard.check_multi(&ekf, &cf, true, agree_m);
+        for f in &cf {
+            let e = systems.entry(f.system.label().to_string()).or_default();
+            e.0 += 1;
+            if r.outliers.contains(&f.system) {
+                e.1 += 1;
+            }
+        }
+        match r.trust {
+            GnssTrust::DegradedJamming => jammed += 1,
+            GnssTrust::Trusted if r.outliers.is_empty() => agreed += 1,
+            _ => split += 1,
+        }
+    }
+    println!(
+        "Епох: {}; узгоджені {agreed}, з розбіжностями {split}, глушіння {jammed}",
+        ep.len()
+    );
+    for (name, (n, out)) in &systems {
+        println!("  {name}: рішень {n}, розходиться з іншими {out}");
+    }
+    if split > 0 {
+        println!("  ! Розбіжність систем — ознака підміни однієї з них: у русі ця система не використовується");
+    }
+    Ok(())
 }

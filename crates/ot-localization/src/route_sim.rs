@@ -5,7 +5,7 @@
 use crate::ekf::{Ekf, Pose2};
 use crate::gnss::{GnssFix, GnssTrust};
 use crate::icp::Icp2d;
-use crate::localizer::Localizer;
+use crate::localizer::{Localizer, PositionSource};
 use crate::sim::Rng;
 use crate::terrain::{HeightMap, TerrainMatcher};
 use crate::wrap_angle;
@@ -23,6 +23,13 @@ pub struct RouteSimOptions {
     /// Як часто пробувати звірку з рельєфом і на якій довжині профілю.
     pub terrain_every_m: f64,
     pub terrain_window_m: f64,
+    /// Кілька супутникових систем (GPS, ГЛОНАСС, Galileo, BeiDou) замість одного спільного рішення.
+    pub multi_gnss: bool,
+    /// Підміняти всі системи узгоджено (складна атака); інакше лише GPS (найчастіший випадок).
+    pub spoof_all_systems: bool,
+    /// Радіосигнали нагоди: точки Wi-Fi уздовж дороги (місця вивчаються під час руху, поки положення
+    /// надійне) і вишки мобільного зв'язку з бази (лише «чую — отже в радіусі»).
+    pub radio: bool,
     /// Зміщення гіроскопа, рад/с (2e-5 ≈ 4°/год — звичайний автомобільний MEMS після калібрування).
     pub gyro_bias_rad_s: f64,
     pub seed: u64,
@@ -39,6 +46,9 @@ impl Default for RouteSimOptions {
             terrain_every_m: 500.0,
             terrain_window_m: 2_000.0,
             gyro_bias_rad_s: 2e-5,
+            multi_gnss: false,
+            radio: false,
+            spoof_all_systems: false,
             seed: 7,
         }
     }
@@ -61,6 +71,12 @@ pub struct RouteSimResult {
     pub gnss_rejected_or_spoofed: usize,
     pub gnss_jammed: usize,
     pub spoofed_fixes_accepted: usize,
+    /// Скільки разів окрему систему відкинуто, бо вона розійшлася з іншими.
+    pub constellation_outliers: usize,
+    /// Радіо: вивчено передавачів, прийнято й відкинуто поправок.
+    pub radio_emitters_learned: usize,
+    pub radio_fixes: usize,
+    pub radio_rejected: usize,
     pub events: Vec<String>,
 }
 
@@ -122,15 +138,24 @@ pub fn simulate_route(
     let last_pt = *pts.last().expect("непорожньо");
     let mut travelled = 0.0;
     while travelled < o.max_length_m {
-        while idx + 1 < pts.len() && d2(pts[idx + 1], &pose) <= d2(pts[idx], &pose) {
-            idx += 1;
+        // найближча точка лінії попереду (у вікні 60 м — щоб не перескочити на зустрічний бік розвороту)
+        let end = (idx + 30).min(pts.len() - 1);
+        if let Some(j) =
+            (idx..=end).min_by(|&a, &b| d2(pts[a], &pose).total_cmp(&d2(pts[b], &pose)))
+        {
+            idx = j;
         }
-        if d2(last_pt, &pose) < 25.0 || idx + 1 >= pts.len() {
+        if (idx + ahead >= pts.len() && d2(last_pt, &pose) < 25.0) || idx + 1 >= pts.len() {
             break;
         }
         let target = pts[(idx + ahead).min(pts.len() - 1)];
         let alpha = wrap_angle((target.1 - pose.y).atan2(target.0 - pose.x) - pose.theta);
-        let w = (2.0 * o.speed_mps * alpha.sin() / lookahead_m).clamp(-0.5, 0.5);
+        // ціль позаду (розворот) — повертаємо з найбільшою кутовою швидкістю
+        let w = if alpha.abs() > std::f64::consts::FRAC_PI_2 {
+            0.5 * alpha.signum()
+        } else {
+            (2.0 * o.speed_mps * alpha.sin() / lookahead_m).clamp(-0.5, 0.5)
+        };
         let v = o.speed_mps;
         pose.x += v * o.dt * (pose.theta + w * o.dt / 2.0).cos();
         pose.y += v * o.dt * (pose.theta + w * o.dt / 2.0).sin();
@@ -160,6 +185,84 @@ pub fn simulate_route(
     let n = truth.len();
     let duration = n as f64 * o.dt;
     let (mut trusted, mut rejected, mut jammed, mut spoof_ok) = (0, 0, 0, 0);
+    let mut outlier_checks = 0usize;
+    // радіопередавачі: Wi-Fi кожні ~60–110 м обабіч дороги, вишки кожні ~3 км за 300–800 м
+    use crate::rf::{
+        Emitter, EmitterId, EmitterKind, EmitterSource, RfLearner, RfMap, RfObservation,
+    };
+    struct Tx {
+        id: EmitterId,
+        x: f64,
+        y: f64,
+        p0: f64,
+        n: f64,
+        range: f64,
+    }
+    let mut txs: Vec<Tx> = Vec::new();
+    let mut rf_map = RfMap::default();
+    // окремий генератор, щоб увімкнене радіо не змінювало шум решти датчиків (чесне порівняння)
+    let mut rr = Rng(o.seed.wrapping_mul(7_919).max(1));
+    if o.radio {
+        let mut acc = 0.0;
+        let mut next_wifi = 0.0;
+        let mut next_cell = 500.0;
+        for (i, w) in truth.windows(2).enumerate() {
+            acc += w[0].dist(&w[1]);
+            let (nx, ny) = (-w[1].theta.sin(), w[1].theta.cos());
+            // та сама дорога вдруге (туди й назад) — ті самі точки Wi-Fi, нових не ставимо
+            let near_known = txs.iter().any(|t| {
+                t.id.kind == EmitterKind::Wifi && (t.x - w[1].x).hypot(t.y - w[1].y) < 60.0
+            });
+            if acc >= next_wifi && !near_known {
+                let side = if i % 2 == 0 { 1.0 } else { -1.0 } * (15.0 + 25.0 * rr.f());
+                txs.push(Tx {
+                    id: EmitterId {
+                        kind: EmitterKind::Wifi,
+                        id: format!("wifi-{}", txs.len()),
+                    },
+                    x: w[1].x + nx * side,
+                    y: w[1].y + ny * side,
+                    p0: -38.0 + rr.g(3.0),
+                    n: 2.7,
+                    range: 120.0,
+                });
+                next_wifi = acc + 60.0 + 50.0 * rr.f();
+            }
+            if acc >= next_cell {
+                let side = if i % 2 == 0 { 1.0 } else { -1.0 } * (300.0 + 500.0 * rr.f());
+                let (cx, cy) = (w[1].x + nx * side, w[1].y + ny * side);
+                let id = EmitterId {
+                    kind: EmitterKind::Cell,
+                    id: format!("255-1-1-{}", txs.len()),
+                };
+                // з бази відоме лише місце (з похибкою) і радіус
+                rf_map.emitters.insert(
+                    id.clone(),
+                    Emitter {
+                        x: cx + rr.g(80.0),
+                        y: cy + rr.g(80.0),
+                        pos_sigma_m: 120.0,
+                        rssi_1m_dbm: None,
+                        path_loss_exp: 3.0,
+                        range_m: 2_500.0,
+                        source: EmitterSource::Database,
+                    },
+                );
+                txs.push(Tx {
+                    id,
+                    x: cx,
+                    y: cy,
+                    p0: -20.0,
+                    n: 3.0,
+                    range: 2_500.0,
+                });
+                next_cell = acc + 3_000.0;
+            }
+        }
+    }
+    let mut learner = RfLearner::new();
+    let (mut radio_fixes, mut radio_rejected) = (0usize, 0usize);
+    let mut since_learn = 0.0;
     let (mut lidar_fixes, mut terrain_fixes, mut terrain_rejected) = (0, 0, 0);
     let mut max_err = 0.0f64;
     let mut sum_err = 0.0;
@@ -210,15 +313,68 @@ pub fn simulate_route(
                     satellites: 12,
                 }
             };
-            match loc.gnss(&fix) {
-                GnssTrust::Trusted => {
-                    trusted += 1;
-                    if spoof && frac > 0.31 {
-                        spoof_ok += 1;
+            if o.multi_gnss {
+                use crate::gnss::{Constellation, ConstellationFix};
+                let systems = [
+                    Constellation::Gps,
+                    Constellation::Glonass,
+                    Constellation::Galileo,
+                    Constellation::Beidou,
+                ];
+                let fixes: Vec<ConstellationFix> = systems
+                    .iter()
+                    .map(|&sys| {
+                        let spoofed = spoof && (sys == Constellation::Gps || o.spoof_all_systems);
+                        let f = if jam {
+                            GnssFix {
+                                satellites: 2,
+                                hdop: 15.0,
+                                ..fix
+                            }
+                        } else if spoofed {
+                            fix
+                        } else {
+                            GnssFix {
+                                t,
+                                x: p1.x + r.g(2.5),
+                                y: p1.y + r.g(2.5),
+                                hdop: 1.2,
+                                satellites: 7,
+                            }
+                        };
+                        ConstellationFix {
+                            system: sys,
+                            fix: f,
+                        }
+                    })
+                    .collect();
+                let m = loc.gnss_multi(&fixes);
+                match m.trust {
+                    GnssTrust::Trusted => {
+                        trusted += 1;
+                        if m.accepted.is_some_and(|a| {
+                            ((a.x - p1.x).powi(2) + (a.y - p1.y).powi(2)).sqrt() > 30.0
+                        }) {
+                            spoof_ok += 1;
+                        }
                     }
+                    GnssTrust::DegradedJamming => jammed += 1,
+                    _ => rejected += 1,
                 }
-                GnssTrust::DegradedJamming => jammed += 1,
-                _ => rejected += 1,
+                if !m.outliers.is_empty() {
+                    outlier_checks += 1;
+                }
+            } else {
+                match loc.gnss(&fix) {
+                    GnssTrust::Trusted => {
+                        trusted += 1;
+                        if spoof && frac > 0.31 {
+                            spoof_ok += 1;
+                        }
+                    }
+                    GnssTrust::DegradedJamming => jammed += 1,
+                    _ => rejected += 1,
+                }
             }
         }
         if k % 20 == 0 && !near.is_empty() {
@@ -233,6 +389,50 @@ pub fn simulate_route(
                 .collect();
             if loc.lidar_scan(&scan) {
                 lidar_fixes += 1;
+            }
+        }
+        if o.radio && k % 20 == 0 {
+            let heard: Vec<RfObservation> = txs
+                .iter()
+                .filter_map(|tx| {
+                    let d = (tx.x - p1.x).hypot(tx.y - p1.y);
+                    (d <= tx.range).then(|| RfObservation {
+                        id: tx.id.clone(),
+                        rssi_dbm: tx.p0 - 10.0 * tx.n * d.max(1.0).log10()
+                            + rr.g(crate::rf::SHADOWING_DB),
+                    })
+                })
+                .collect();
+            let st = loc.status();
+            let reliable = st.seconds_since_absolute_fix < 2.0
+                && matches!(
+                    st.last_fix_source,
+                    Some(PositionSource::Gnss | PositionSource::Lidar | PositionSource::Terrain)
+                );
+            if reliable {
+                // вивчаємо лише Wi-Fi (вишки вже в базі) і лише поки положення надійне
+                let wifi: Vec<RfObservation> = heard
+                    .iter()
+                    .filter(|h| h.id.kind == EmitterKind::Wifi)
+                    .cloned()
+                    .collect();
+                learner.record(st.pose.x, st.pose.y, &wifi);
+            }
+            since_learn += 2.0 * o.speed_mps;
+            if since_learn >= 200.0 {
+                since_learn = 0.0;
+                learner.learn_into(&mut rf_map);
+            }
+            // поправки за радіо рідко (раз на 10 с): сусідні виміри майже однакові, частіші лише
+            // створювали б хибну впевненість фільтра
+            if !reliable && k % 100 == 0 {
+                if let Some(f) = rf_map.locate(&heard, (loc.ekf.pose.x, loc.ekf.pose.y)) {
+                    if loc.radio_fix(&f) {
+                        radio_fixes += 1;
+                    } else {
+                        radio_rejected += 1;
+                    }
+                }
             }
         }
         if let Some(hm) = heights {
@@ -287,6 +487,14 @@ pub fn simulate_route(
         gnss_rejected_or_spoofed: rejected,
         gnss_jammed: jammed,
         spoofed_fixes_accepted: spoof_ok,
+        constellation_outliers: outlier_checks,
+        radio_emitters_learned: rf_map
+            .emitters
+            .values()
+            .filter(|e| e.source == crate::rf::EmitterSource::Learned)
+            .count(),
+        radio_fixes,
+        radio_rejected,
         events: loc.events.clone(),
     })
 }
@@ -335,6 +543,63 @@ mod tests {
         assert!(
             r.final_error_fused_m < r.final_error_odometry_only_m,
             "{r:?}"
+        );
+    }
+
+    #[test]
+    fn gps_spoof_outvoted_by_other_constellations_without_lidar() {
+        let o = RouteSimOptions {
+            multi_gnss: true,
+            ..Default::default()
+        };
+        let r = simulate_route(&path(), &[], None, &o).unwrap();
+        assert_eq!(r.spoofed_fixes_accepted, 0, "{r:?}");
+        assert!(r.constellation_outliers > 50, "{r:?}");
+        // без лідара й рельєфу, але ГЛОНАСС/Galileo/BeiDou тримають положення під час підміни GPS
+        assert!(r.max_error_fused_m < 40.0, "{r:?}");
+        assert!(
+            r.events.iter().any(|e| e.contains("GPS розходиться")),
+            "{:?}",
+            r.events
+        );
+        // узгоджена підміна всіх систем теж не проходить
+        let all = RouteSimOptions {
+            multi_gnss: true,
+            spoof_all_systems: true,
+            ..Default::default()
+        };
+        let r2 = simulate_route(&path(), &[], None, &all).unwrap();
+        assert_eq!(r2.spoofed_fixes_accepted, 0, "{r2:?}");
+    }
+
+    #[test]
+    fn radio_signals_limit_drift_under_spoofing_and_jamming() {
+        // туди й назад тією самою дорогою: на зворотному шляху (під підміною й глушінням) точки Wi-Fi
+        // уже вивчені. На новій дорозі вивчені точки не допомагають — лише бази передавачів.
+        let mut p = path();
+        let back: Vec<(f64, f64)> = p.iter().rev().skip(1).copied().collect();
+        p.extend(back);
+        let base = RouteSimOptions {
+            max_length_m: 20_000.0,
+            ..Default::default()
+        };
+        let without = simulate_route(&p, &[], None, &base).unwrap();
+        let with = simulate_route(
+            &p,
+            &[],
+            None,
+            &RouteSimOptions {
+                radio: true,
+                ..base.clone()
+            },
+        )
+        .unwrap();
+        assert_eq!(with.spoofed_fixes_accepted, 0, "{with:?}");
+        assert!(with.radio_emitters_learned > 10, "{with:?}");
+        assert!(with.radio_fixes > 20, "{with:?}");
+        assert!(
+            with.max_error_fused_m < without.max_error_fused_m,
+            "з радіо {with:?}\nбез {without:?}"
         );
     }
 
