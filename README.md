@@ -1,11 +1,49 @@
 # oversize-transport — великогабаритні перевезення на Rust
 
-Перший робочий варіант системи для перевезення великогабаритної та великовагової техніки
-(автокрани, труби, будівельна техніка, бульдозери, позашляхова техніка для туризму, понтони) з бази в Києві
-по Україні й за кордон.
+> **Статус: у процесі розробки.** Це робочий прототип: основне вже працює й покрито тестами
+> (`cargo test`), але частина модулів — заглушки чи симуляція (див. [«Що поки заглушка»](#що-поки-заглушка-або-спрощено)).
+> Правила, пороги й шаблони документів зібрано з відкритих джерел у грудні 2026 року, їх ще треба перевірити.
+> Документи, які створює програма, — чернетки, не офіційні бланки. Підписує й подає їх заявник.
 
-> **Статус: чернетка-прототип.** Правила, пороги й шаблони документів зібрано з відкритих джерел
-> 18.12.2026 і їх треба перевірити. Документи — чернетки, не офіційні бланки. Підписує й подає їх заявник.
+Науковий некомерційний проєкт з відкритим кодом: система планування перевезень великогабаритної та великовагової техніки
+(автокрани, труби, будівельна техніка, бульдозери, позашляхова техніка, понтони) з Києва по Україні й за кордон
+в умовах війни. Вона прокладає маршрут з урахуванням габаритів і мас, мостів, дротів, рельєфу й місцевості з відкритих
+супутникових даних, повністю оминає офіційно позначені мінні зони, допомагає триматися маршруту без GPS, коли сигнал
+глушать чи підміняють, і готує чернетки документів на дозвіл.
+
+**Навіщо.** Після 2022 року карти доріг в Україні швидко застарівають: зруйновані мости, вирви, нові насипи, захисні сітки
+над дорогами, глушіння GPS. Проєкт досліджує, як поєднати відкриті карти (OpenStreetMap), відкриті супутникові дані
+(Copernicus, ESA WorldCover, JRC), бортові датчики (лідар, камера, одометрія) і позначки водіїв, щоб негабаритна колона
+не застрягла під низькою спорудою, не з'їхала на м'яке узбіччя й ніколи не заїхала в зону мінної небезпеки.
+
+**Що вже працює:** маршрут з габаритами й рельєфом, імпорт OpenStreetMap, рельєф Copernicus DEM, карти покриву й води,
+навігація без GPS у симуляції, перевірка висоти під спорудами, план дозволів і чернетки документів (UA, PL), спільні
+позначки водіїв. **Що в розробці:** нейромережі для лідара й камери, драйвери справжніх датчиків, свіжіші супутникові
+знімки після 2022 року, мобільний застосунок з картою, перевірка на повному витягу доріг України.
+
+## English summary (for reviewers)
+
+**Status: work in progress.** A working research prototype in Rust; core parts run and are covered by tests, some modules
+are still stubs or simulations.
+
+*oversize-transport* is a non-commercial, open-source research project on route planning for oversize and overweight
+cargo (mobile cranes, pipes, construction machinery, pontoons) in Ukraine under wartime conditions. It combines
+OpenStreetMap roads, Copernicus DEM GLO-30 terrain, ESA WorldCover land cover and JRC Global Surface Water with on-board
+sensors (lidar, camera, odometry) and driver reports to:
+
+* find a legal route for the vehicle's dimensions, axle loads, turning geometry and slopes, and stop before any bridge,
+  power line, overhead net or tree canopy whose real clearance is unknown, so the lidar can measure it;
+* **fully exclude** officially mapped mine-hazard areas with a buffer (it never marks any area as safe and does not detect
+  mines);
+* keep navigating when GNSS is jammed or spoofed (Kalman filter, lidar-to-map matching, terrain matching, cross-checking
+  GPS/GLONASS/Galileo/BeiDou, Wi-Fi and cell signals);
+* assess off-road access to work sites from satellite land-cover and water data, always as "conditional";
+* draft permit applications and route schemes (Ukraine, Poland).
+
+The main open research question is change detection after 2022: the open land-cover map dates from 2021, and 10 m
+imagery cannot show new craters, trenches, damaged bridges or anti-drone nets over roads. Higher-resolution, more recent
+imagery would be used only for this research and with the data provider's attribution and licence terms.
+Demo data in `data/` is synthetic. See [Data and attributions](#дані-й-атрибуції) and the safety notes below.
 
 ## Мінна безпека — головне правило
 
@@ -391,3 +429,37 @@ oversize community policy --public-consent true           # лише якщо в
 * Залізниця й вода перевірені лише на вигаданому демо-світі: вагони, судна, крани й глибини в ньому вигадані;
   `maps import-modes` перевірено на вигаданому фрагменті OSM. Габарит навантаження для Польщі не заповнено.
 * Ліцензію коду ще не обрано.
+
+## Безпека колони
+
+* Програма не передає маршрут, трек, швидкість, напрямок і склад колони: у форматі обміну для них немає полів.
+  Спільні позначки за замовчуванням лишаються на пристрої, місце загрублюється, а відправлення затримується
+  (див. «Безпека в умовах війни» вище). Захисні сітки над дорогою ніколи не публікуються всім.
+* Не публікуйте в issue, позначках чи прикладах точних місць колон, баз, захисних споруд і військових об'єктів.
+  Демо-дані в цьому репозиторії вигадані, а приклади зі справжніми картами показують лише загальнодоступні місця.
+* Програма лише підказує. Рішення в дорозі ухвалюють водій і супровід: позначки ніколи не змінюють маршрут автоматично,
+  а виміряна лідаром висота, менша за автопоїзд, — це завжди СТОП.
+
+## Мінна безпека: застереження
+
+Система **не виявляє мін, не перевіряє місцевість на вибухонебезпечні предмети й ніколи не позначає ділянку безпечною.**
+Відсутність зони на карті не означає, що там безпечно. Рішення про проїзд біля можливо забруднених територій ухвалюють
+лише на підставі даних і висновків офіційних служб (ДСНС, сертифіковані оператори протимінної діяльності). Знайшовши
+підозрілий предмет, не наближайтеся до нього й телефонуйте 101 або 102.
+
+## Дані й атрибуції
+
+* © учасники OpenStreetMap, ODbL 1.0 — дороги, перешкоди, орієнтири (<https://www.openstreetmap.org/copyright>).
+* Copernicus DEM GLO-30: © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS
+  by the European Union and ESA; all rights reserved.
+* ESA WorldCover: © ESA WorldCover project / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover
+  consortium, CC BY 4.0.
+* JRC Global Surface Water: Source: EC JRC/Google.
+* Знімки Sentinel-2 (за бажанням): Contains modified Copernicus Sentinel data.
+
+Завантажені дані не зберігаються в репозиторії (`data/real/` у `.gitignore`); програма сама додає ці підписи в маршрути,
+схеми й документи. У репозиторії є лише вигадані демо-дані й невеликі вирізки для тестів (`crates/ot-maps/tests/fixtures/`).
+
+## Ліцензія
+
+Ліцензію коду ще обирають; до її появи всі права на код належать автору.
