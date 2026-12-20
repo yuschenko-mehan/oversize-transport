@@ -3,6 +3,7 @@ name = "ot-publicist"
 description = "Публіцист: перелік дозволів і погоджень — що, де, чому саме там, ризики, наступний крок, топ-3"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 ot-core.workspace = true

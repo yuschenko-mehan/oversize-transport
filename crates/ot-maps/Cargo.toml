@@ -3,6 +3,7 @@ name = "ot-maps"
 description = "Офлайн-карти: імпорт OpenStreetMap (PBF, XML), GeoJSON, дорожній граф з обмеженнями, рельєф (ESRI ASCII, GeoTIFF Copernicus DEM)"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 ot-core.workspace = true

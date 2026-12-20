@@ -3,6 +3,7 @@ name = "ot-cli"
 description = "Командний рядок oversize: демо, оцінка, маршрут, документи, рельєф, навігація, Зір, Писар, спільні позначки"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [[bin]]
 name = "oversize"

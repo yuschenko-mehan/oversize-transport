@@ -3,6 +3,7 @@ name = "ot-core"
 description = "Базові типи: геометрія, вантаж, транспортний засіб, одиниці, мова"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 serde.workspace = true

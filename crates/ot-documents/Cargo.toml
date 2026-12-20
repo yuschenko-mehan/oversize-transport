@@ -3,6 +3,7 @@ name = "ot-documents"
 description = "Чернетки документів на перевезення: заяви, відомість вантажу, схема маршруту (Markdown, DOCX, SVG)"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 ot-core.workspace = true

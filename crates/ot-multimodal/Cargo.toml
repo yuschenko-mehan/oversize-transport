@@ -3,6 +3,7 @@ name = "ot-multimodal"
 description = "Мультимодальні маршрути для негабариту: дорога, залізниця, вода, перевантаження, перешкоди над шляхом, порівняння варіантів"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 ot-core.workspace = true

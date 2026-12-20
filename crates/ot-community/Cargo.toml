@@ -3,6 +3,7 @@ name = "ot-community"
 description = "Спільні позначки водіїв (аварії, перешкоди, низькі споруди) і профілі рацій: підписи, довіра, приватність, офлайн-обмін і простий сервер"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 ot-core.workspace = true

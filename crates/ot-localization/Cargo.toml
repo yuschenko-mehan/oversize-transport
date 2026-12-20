@@ -3,6 +3,7 @@ name = "ot-localization"
 description = "Навігація без залежності від GPS: одометрія, лідар-звірка з картою, рельєф, захист від РЕБ і підміни GNSS"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 ot-core.workspace = true
