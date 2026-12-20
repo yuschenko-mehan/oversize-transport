@@ -70,104 +70,129 @@ pub fn parse_measure(s: &str) -> Option<f64> {
     num.replace(',', ".").parse().ok()
 }
 
-fn coord(v: &Value) -> Result<LatLon> {
-    let a = v
-        .as_array()
-        .ok_or_else(|| Error::invalid("координата має бути масивом"))?;
-    let lon = a
-        .first()
-        .and_then(Value::as_f64)
-        .ok_or_else(|| Error::invalid("немає довготи"))?;
-    let lat = a
-        .get(1)
-        .and_then(Value::as_f64)
-        .ok_or_else(|| Error::invalid("немає широти"))?;
-    Ok(LatLon::new(lat, lon))
-}
+/// Координата GeoJSON: [довгота, широта, (висота)] — висота ігнорується.
+struct Pos(LatLon);
 
-fn line(v: &Value) -> Result<Vec<LatLon>> {
-    v.as_array()
-        .ok_or_else(|| Error::invalid("очікую масив координат"))?
-        .iter()
-        .map(coord)
-        .collect()
-}
-
-fn rings(v: &Value) -> Result<Vec<Vec<LatLon>>> {
-    v.as_array()
-        .ok_or_else(|| Error::invalid("очікую масив кілець"))?
-        .iter()
-        .map(line)
-        .collect()
-}
-
-fn geometry(v: &Value) -> Result<Geometry> {
-    let t = v
-        .get("type")
-        .and_then(Value::as_str)
-        .ok_or_else(|| Error::invalid("геометрія без type"))?;
-    let c = v
-        .get("coordinates")
-        .ok_or_else(|| Error::invalid("геометрія без coordinates"))?;
-    Ok(match t {
-        "Point" => Geometry::Point(coord(c)?),
-        "LineString" => Geometry::LineString(line(c)?),
-        "MultiLineString" => Geometry::MultiLineString(rings(c)?),
-        "Polygon" => Geometry::Polygon(rings(c)?),
-        "MultiPolygon" => Geometry::MultiPolygon(
-            c.as_array()
-                .ok_or_else(|| Error::invalid("MultiPolygon"))?
-                .iter()
-                .map(rings)
-                .collect::<Result<_>>()?,
-        ),
-        other => {
-            return Err(Error::invalid(format!(
-                "тип геометрії {other} не підтримується"
-            )))
+impl<'de> serde::Deserialize<'de> for Pos {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = Pos;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("масив [довгота, широта]")
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut a: A,
+            ) -> std::result::Result<Pos, A::Error> {
+                let lon: f64 = a
+                    .next_element()?
+                    .ok_or_else(|| serde::de::Error::custom("немає довготи"))?;
+                let lat: f64 = a
+                    .next_element()?
+                    .ok_or_else(|| serde::de::Error::custom("немає широти"))?;
+                while a.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                Ok(Pos(LatLon::new(lat, lon)))
+            }
         }
+        d.deserialize_seq(V)
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "type")]
+enum RawGeometry {
+    Point { coordinates: Pos },
+    LineString { coordinates: Vec<Pos> },
+    MultiLineString { coordinates: Vec<Vec<Pos>> },
+    Polygon { coordinates: Vec<Vec<Pos>> },
+    MultiPolygon { coordinates: Vec<Vec<Vec<Pos>>> },
+}
+
+fn unpos(v: Vec<Pos>) -> Vec<LatLon> {
+    v.into_iter().map(|p| p.0).collect()
+}
+
+impl From<RawGeometry> for Geometry {
+    fn from(g: RawGeometry) -> Self {
+        match g {
+            RawGeometry::Point { coordinates } => Geometry::Point(coordinates.0),
+            RawGeometry::LineString { coordinates } => Geometry::LineString(unpos(coordinates)),
+            RawGeometry::MultiLineString { coordinates } => {
+                Geometry::MultiLineString(coordinates.into_iter().map(unpos).collect())
+            }
+            RawGeometry::Polygon { coordinates } => {
+                Geometry::Polygon(coordinates.into_iter().map(unpos).collect())
+            }
+            RawGeometry::MultiPolygon { coordinates } => Geometry::MultiPolygon(
+                coordinates
+                    .into_iter()
+                    .map(|p| p.into_iter().map(unpos).collect())
+                    .collect(),
+            ),
+        }
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct RawFeature<'a> {
+    #[serde(default)]
+    id: Option<Value>,
+    #[serde(default)]
+    properties: Option<Map<String, Value>>,
+    #[serde(borrow, default)]
+    geometry: Option<&'a serde_json::value::RawValue>,
+}
+
+#[derive(serde::Deserialize)]
+struct RawDoc<'a> {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    #[serde(borrow, default)]
+    features: Vec<&'a serde_json::value::RawValue>,
+}
+
+fn feature(raw: RawFeature) -> Option<Feature> {
+    let g = raw.geometry?;
+    if g.get().trim() == "null" {
+        return None;
+    }
+    let geometry: RawGeometry = serde_json::from_str(g.get()).ok()?;
+    Some(Feature {
+        id: raw.id.map(|i| {
+            i.as_str()
+                .map(String::from)
+                .unwrap_or_else(|| i.to_string())
+        }),
+        geometry: geometry.into(),
+        properties: raw.properties.unwrap_or_default(),
     })
 }
 
-/// Розбирає FeatureCollection, Feature або окрему геометрію. Об'єкти з непідтримуваною
+/// Розбирає FeatureCollection або Feature. Об'єкти без геометрії чи з непідтримуваною
 /// геометрією пропускаються, їх кількість повертається другим значенням.
+/// Читає потоково по об'єктах, щоб великі імпорти OSM не займали зайвої пам'яті.
 pub fn parse(text: &str) -> Result<(Vec<Feature>, usize)> {
-    let v: Value = serde_json::from_str(text)?;
-    let items: Vec<&Value> = match v.get("type").and_then(Value::as_str) {
-        Some("FeatureCollection") => v
-            .get("features")
-            .and_then(Value::as_array)
-            .map(|a| a.iter().collect())
-            .unwrap_or_default(),
-        Some("Feature") => vec![&v],
+    let doc: RawDoc = serde_json::from_str(text)?;
+    let items: Vec<RawFeature> = match doc.kind.as_deref() {
+        Some("FeatureCollection") => doc
+            .features
+            .iter()
+            .map(|f| serde_json::from_str(f.get()))
+            .collect::<std::result::Result<_, _>>()?,
+        Some("Feature") => vec![serde_json::from_str(text)?],
         _ => {
             return Err(Error::invalid(
                 "очікую GeoJSON FeatureCollection або Feature",
             ))
         }
     };
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(items.len());
     let mut skipped = 0;
     for f in items {
-        let Some(g) = f.get("geometry").filter(|g| !g.is_null()) else {
-            skipped += 1;
-            continue;
-        };
-        match geometry(g) {
-            Ok(geometry) => out.push(Feature {
-                id: f.get("id").map(|i| {
-                    i.as_str()
-                        .map(String::from)
-                        .unwrap_or_else(|| i.to_string())
-                }),
-                geometry,
-                properties: f
-                    .get("properties")
-                    .and_then(Value::as_object)
-                    .cloned()
-                    .unwrap_or_default(),
-            }),
-            Err(_) => skipped += 1,
+        match feature(f) {
+            Some(f) => out.push(f),
+            None => skipped += 1,
         }
     }
     Ok((out, skipped))

@@ -96,6 +96,24 @@ pub fn route_svg(plan: &RoutePlan, hazards: Option<&HazardIndex>) -> String {
         h + 30.0,
         plan.length_m / 1000.0
     ));
+    if !plan.attribution.is_empty() {
+        let short: Vec<&str> = plan
+            .attribution
+            .iter()
+            .map(|a| {
+                if a.contains("OpenStreetMap") {
+                    ot_maps::attribution::OSM_SHORT
+                } else {
+                    a.as_str()
+                }
+            })
+            .collect();
+        s.push_str(&format!(
+            "<text x=\"{pad}\" y=\"{:.0}\" font-size=\"11\" fill=\"#555\">Карта: {}</text>\n",
+            h + 50.0,
+            esc(&short.join("; "))
+        ));
+    }
     s.push_str("</svg>\n");
     s
 }

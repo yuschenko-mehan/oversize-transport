@@ -18,6 +18,12 @@ pub struct RoadAttrs {
     pub rail_crossing: bool,
     /// Висота дротів ЛЕП/контактної мережі над дорогою, якщо перетинає.
     pub power_line_height_m: Option<f64>,
+    /// Дорога перетинає ЛЕП чи контактну мережу (висота дротів може бути невідома).
+    pub power_line_crossing: bool,
+    /// Дорога проходить під мостом чи шляхопроводом, висота якого в карті не вказана.
+    pub under_structure: bool,
+    /// Рух вантажівок заборонено (знак, `hgv=no`, приватна дорога).
+    pub hgv_forbidden: bool,
     pub paved: bool,
     pub oneway: bool,
     pub urban: bool,
@@ -52,7 +58,7 @@ impl RoadAttrs {
         ) || matches!(class.as_str(), "track" | "path");
         Self {
             name: f
-                .str_prop(&["name", "name:uk", "ref"])
+                .str_prop(&["name:uk", "name", "ref"])
                 .unwrap_or_else(|| "без назви".into()),
             max_height_m: f.num_prop(&["max_height_m", "maxheight", "maxheight:physical"]),
             max_width_m: f.num_prop(&["max_width_m", "maxwidth", "maxwidth:physical"]),
@@ -63,6 +69,10 @@ impl RoadAttrs {
             rail_crossing: f.bool_prop(&["rail_crossing"])
                 || f.str_prop(&["railway"]).as_deref() == Some("level_crossing"),
             power_line_height_m: f.num_prop(&["power_line_height_m"]),
+            power_line_crossing: f.bool_prop(&["power_line_crossing"]),
+            under_structure: f.bool_prop(&["under_structure"]),
+            hgv_forbidden: f.bool_prop(&["hgv_forbidden"])
+                || f.str_prop(&["hgv"]).as_deref() == Some("no"),
             paved: !unpaved,
             oneway: f.bool_prop(&["oneway"]),
             urban: f.bool_prop(&["urban"])

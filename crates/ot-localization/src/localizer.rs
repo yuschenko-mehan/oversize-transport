@@ -30,6 +30,8 @@ pub struct Localizer {
     pub use_gnss: bool,
     t: f64,
     last_abs_fix_t: f64,
+    /// Остання незалежна від GNSS абсолютна поправка (лідар, рельєф).
+    last_independent_t: f64,
     last_source: Option<PositionSource>,
     last_gnss: Option<GnssTrust>,
     pub events: Vec<String>,
@@ -44,6 +46,7 @@ impl Localizer {
             use_gnss: true,
             t: 0.0,
             last_abs_fix_t: 0.0,
+            last_independent_t: f64::NEG_INFINITY,
             last_source: None,
             last_gnss: None,
             events: Vec::new(),
@@ -59,7 +62,8 @@ impl Localizer {
         if !self.use_gnss {
             return GnssTrust::Rejected;
         }
-        let trust = self.guard.check(&self.ekf, fix);
+        let anchored = self.t - self.last_independent_t < 30.0;
+        let trust = self.guard.check_anchored(&self.ekf, fix, anchored);
         if trust == GnssTrust::Trusted {
             self.ekf.update_xy((fix.x, fix.y), GnssGuard::variance(fix));
             self.last_abs_fix_t = self.t;
@@ -93,6 +97,7 @@ impl Localizer {
         let r = (m.rms_m.max(0.1) * 1.5).powi(2);
         self.ekf.update_pose(m.pose, r, 0.01f64.powi(2));
         self.last_abs_fix_t = self.t;
+        self.last_independent_t = self.t;
         self.last_source = Some(PositionSource::Lidar);
         true
     }
@@ -100,6 +105,7 @@ impl Localizer {
     pub fn terrain_fix(&mut self, x: f64, y: f64, sigma_m: f64) {
         self.ekf.update_xy((x, y), sigma_m * sigma_m);
         self.last_abs_fix_t = self.t;
+        self.last_independent_t = self.t;
         self.last_source = Some(PositionSource::Terrain);
     }
 

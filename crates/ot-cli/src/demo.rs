@@ -14,7 +14,13 @@ use ot_perception::{analyze_terrain, Envelope, ObstacleKind, PointCloud};
 use std::fmt::Write as _;
 use std::path::Path;
 
-pub fn run(ui: &Ui, data: &Path, out: &Path, shipment: Option<&Path>) -> Result<()> {
+pub fn run(
+    ui: &Ui,
+    data: &Path,
+    out: &Path,
+    shipment: Option<&Path>,
+    real: Option<&Path>,
+) -> Result<()> {
     let mut rep = String::new();
     let today = today();
     let sp = shipment
@@ -42,6 +48,7 @@ pub fn run(ui: &Ui, data: &Path, out: &Path, shipment: Option<&Path>) -> Result<
         Some(&data.join("hazards_demo.geojson")),
         Some(&data.join("dem_demo.asc")),
         from,
+        &[from, to],
     )?;
     println!(
         "Доріг у графі: {} ребер, небезпечних зон: {} (вибухонебезпечних: {})",
@@ -238,6 +245,11 @@ pub fn run(ui: &Ui, data: &Path, out: &Path, shipment: Option<&Path>) -> Result<
         Err(e) => println!("  Писар: {e}"),
     }
 
+    if let Some(dir) = real {
+        println!("\n━━ 10. Справжні карти: OpenStreetMap і рельєф Copernicus ━━");
+        real_section(ui, dir, &s, &ua, out, &mut rep)?;
+    }
+
     writeln!(
         rep,
         "\n## Мінна безпека\n\n{}\n",
@@ -246,5 +258,76 @@ pub fn run(ui: &Ui, data: &Path, out: &Path, shipment: Option<&Path>) -> Result<
     .ok();
     std::fs::write(out.join("ZVIT.md"), &rep)?;
     println!("\nГотово. Звіт: {}", out.join("ZVIT.md").display());
+    Ok(())
+}
+
+/// Маршрут і навігація на справжніх даних з `oversize maps fetch` / `maps import`.
+fn real_section(
+    ui: &Ui,
+    dir: &Path,
+    s: &Shipment,
+    j: &ot_rules::Jurisdiction,
+    out: &Path,
+    rep: &mut String,
+) -> Result<()> {
+    let roads = dir.join("kyiv/roads.geojson");
+    let landmarks = dir.join("kyiv/landmarks.geojson");
+    let dem = dir.join("dem/copernicus");
+    let dem = dem.is_dir().then_some(dem);
+    let real_out = out.join("real");
+    std::fs::create_dir_all(&real_out)?;
+    writeln!(rep, "\n## Справжні карти\n").ok();
+    // база в Києві → Біла Церква (координати центрів міст)
+    let from = LatLon::new(50.4501, 30.5234);
+    let to = LatLon::new(49.7968, 30.1311);
+    let route_file = if roads.exists() {
+        let w = load_world(&roads, None, dem.as_deref(), from, &[from, to])?;
+        println!("Доріг OSM у графі: {} ребер", w.roads.edges.len());
+        let route = plan_route(&w, s, j, from, to)?;
+        print_route(ui, &route);
+        let f = real_out.join("marshrut_osm.geojson");
+        std::fs::write(&f, serde_json::to_string_pretty(&route_geojson(&route))?)?;
+        std::fs::write(
+            real_out.join("skhema_marshrutu_osm.svg"),
+            ot_documents::svg::route_svg(&route, Some(&w.hazards)),
+        )?;
+        writeln!(
+            rep,
+            "Маршрут Київ → Біла Церква за OpenStreetMap: {:.1} км, споруд на шляху {}, попереджень {}. {}\n",
+            route.length_m / 1000.0,
+            route.structures.len(),
+            route.warnings.len(),
+            ot_maps::attribution::OSM_SHORT
+        )
+        .ok();
+        f
+    } else {
+        println!(
+            "Немає {} — спершу `oversize maps fetch` і `oversize maps import`; навігацію перевіряю вздовж демо-маршруту",
+            roads.display()
+        );
+        writeln!(rep, "Дороги OSM ще не імпортовано; навігацію перевірено вздовж демо-маршруту (вигадані дороги) на справжньому рельєфі.\n").ok();
+        out.join("marshrut.geojson")
+    };
+    if dem.is_none() && !landmarks.exists() {
+        println!("Немає ні рельєфу, ні орієнтирів — навігацію на справжніх даних пропущено");
+        return Ok(());
+    }
+    let lm = landmarks.exists().then_some(landmarks.as_path());
+    let r = cmd_localize_route(&route_file, lm, dem.as_deref(), 30.0, 7)?;
+    writeln!(
+        rep,
+        "Навігація без GPS уздовж {:.0} км маршруту (рельєф: {}; орієнтири: {}; датчики симульовані): похибка в кінці {:.1} м проти {:.1} м лише за одометрією, найбільша {:.1} м; звірок з рельєфом {}, з орієнтирами {}; підмінених фіксів GNSS прийнято: {}.\n",
+        r.length_m / 1000.0,
+        if dem.is_some() { ot_maps::attribution::COPERNICUS_DEM_SHORT } else { "немає" },
+        if lm.is_some() { ot_maps::attribution::OSM_SHORT } else { "немає" },
+        r.final_error_fused_m,
+        r.final_error_odometry_only_m,
+        r.max_error_fused_m,
+        r.terrain_fixes,
+        r.lidar_fixes,
+        r.spoofed_fixes_accepted
+    )
+    .ok();
     Ok(())
 }

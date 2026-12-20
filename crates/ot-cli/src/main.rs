@@ -1,6 +1,7 @@
 //! `oversize` — командний рядок системи великогабаритних перевезень.
 
 mod demo;
+mod maps;
 mod util;
 
 use clap::{Parser, Subcommand};
@@ -25,6 +26,57 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
+enum MapsCmd {
+    /// Завантажити витяг OpenStreetMap для України (Geofabrik) і тайли Copernicus DEM GLO-30 для ділянки
+    Fetch {
+        /// Ділянка: kyiv (Київщина) або "південь,захід,північ,схід"
+        #[arg(long, default_value = "kyiv")]
+        area: String,
+        /// Куди зберегти (за замовчуванням OT_DATA_DIR або data/real)
+        #[arg(long)]
+        dir: Option<PathBuf>,
+        /// Лише рельєф
+        #[arg(long)]
+        dem_only: bool,
+        /// Лише OpenStreetMap
+        #[arg(long)]
+        osm_only: bool,
+        /// Завантажити знову, навіть якщо файл уже є
+        #[arg(long)]
+        force: bool,
+    },
+    /// Імпортувати OpenStreetMap (.osm.pbf або .osm) у roads.geojson і landmarks.geojson для ділянки
+    Import {
+        #[arg(long)]
+        osm: PathBuf,
+        #[arg(long, default_value = "kyiv")]
+        area: String,
+        #[arg(long)]
+        out: PathBuf,
+        /// Класи доріг через кому (за замовчуванням усе, чим може проїхати вантажівка)
+        #[arg(long)]
+        classes: Option<String>,
+        /// Назва області для всіх доріг (замість меж з OSM)
+        #[arg(long)]
+        region: Option<String>,
+        /// Не визначати області з меж OSM (швидше: один прохід файлу)
+        #[arg(long)]
+        no_regions: bool,
+        /// Не збирати орієнтири для лідара
+        #[arg(long)]
+        no_landmarks: bool,
+    },
+    /// Висота рельєфу в точках: перевірка завантажених тайлів
+    DemProbe {
+        #[arg(long)]
+        dem: PathBuf,
+        /// Точки "широта,довгота"; можна кілька
+        #[arg(long = "at", required = true)]
+        at: Vec<String>,
+    },
+}
+
+#[derive(Subcommand)]
 enum Cmd {
     /// Повне демо на прикладних даних (без інтернету й без моделей ШІ)
     Demo {
@@ -35,6 +87,10 @@ enum Cmd {
         /// Файл перевезення (за замовчуванням data/shipments/bulldozer_lowbed.json)
         #[arg(long)]
         shipment: Option<PathBuf>,
+        /// Тека справжніх карт з `oversize maps fetch/import` (наприклад data/real):
+        /// додає маршрут і навігацію на справжніх даних, якщо вони там є
+        #[arg(long)]
+        real: Option<PathBuf>,
     },
     /// Оцінка габаритів і потрібних дозволів
     Assess {
@@ -101,12 +157,29 @@ enum Cmd {
         #[arg(long)]
         shipment: Option<PathBuf>,
     },
-    /// Симуляція навігації з підміною та глушінням GNSS
+    /// Симуляція навігації з підміною та глушінням GNSS; з --route — уздовж справжнього маршруту з карти
     LocalizeSim {
         #[arg(long)]
         no_lidar: bool,
         #[arg(long, default_value_t = 5)]
         seed: u64,
+        /// GeoJSON маршруту (з команди route): поїздка вздовж нього
+        #[arg(long)]
+        route: Option<PathBuf>,
+        /// Орієнтири для лідара (landmarks.geojson з maps import)
+        #[arg(long)]
+        landmarks: Option<PathBuf>,
+        /// Рельєф: файл (.tif, .asc) або тека тайлів Copernicus
+        #[arg(long)]
+        dem: Option<PathBuf>,
+        /// Скільки кілометрів маршруту проїхати
+        #[arg(long, default_value_t = 15.0)]
+        length_km: f64,
+    },
+    /// Справжні офлайн-карти: завантаження OpenStreetMap і рельєфу Copernicus, імпорт, перевірка
+    Maps {
+        #[command(subcommand)]
+        cmd: MapsCmd,
     },
     /// Зір: що на кадрі + звірка з картою і висотою під спорудою
     Zir {
@@ -196,7 +269,8 @@ fn run(cli: Cli) -> Result<()> {
             data,
             out,
             shipment,
-        } => demo::run(&ui, &data, &out, shipment.as_deref()),
+            real,
+        } => demo::run(&ui, &data, &out, shipment.as_deref(), real.as_deref()),
         Cmd::Assess { shipment, rules } => util::cmd_assess(&ui, &shipment, rules.as_deref()),
         Cmd::Route {
             shipment,
@@ -249,10 +323,28 @@ fn run(cli: Cli) -> Result<()> {
             path.as_deref(),
             shipment.as_deref(),
         ),
-        Cmd::LocalizeSim { no_lidar, seed } => {
-            util::print_sim(&ot_localization::sim::simulate_drive(seed, !no_lidar));
-            Ok(())
-        }
+        Cmd::LocalizeSim {
+            no_lidar,
+            seed,
+            route,
+            landmarks,
+            dem,
+            length_km,
+        } => match route {
+            Some(r) => util::cmd_localize_route(
+                &r,
+                if no_lidar { None } else { landmarks.as_deref() },
+                dem.as_deref(),
+                length_km,
+                seed,
+            )
+            .map(|_| ()),
+            None => {
+                util::print_sim(&ot_localization::sim::simulate_drive(seed, !no_lidar));
+                Ok(())
+            }
+        },
+        Cmd::Maps { cmd } => run_maps(cmd),
         Cmd::Zir {
             image,
             map_height,
@@ -289,5 +381,48 @@ fn run(cli: Cli) -> Result<()> {
         }),
         Cmd::Rules { show } => util::cmd_rules(show.as_deref()),
         Cmd::Sample { out } => util::cmd_sample(&out),
+    }
+}
+
+fn run_maps(cmd: MapsCmd) -> Result<()> {
+    use ot_maps::BBox;
+    match cmd {
+        MapsCmd::Fetch {
+            area,
+            dir,
+            dem_only,
+            osm_only,
+            force,
+        } => maps::cmd_fetch(
+            &BBox::named_or_parse(&area)?,
+            &dir.unwrap_or_else(maps::default_data_dir),
+            !dem_only,
+            !osm_only,
+            force,
+        ),
+        MapsCmd::Import {
+            osm,
+            area,
+            out,
+            classes,
+            region,
+            no_regions,
+            no_landmarks,
+        } => maps::cmd_import(
+            &osm,
+            &BBox::named_or_parse(&area)?,
+            &out,
+            classes.as_deref(),
+            region,
+            no_regions,
+            no_landmarks,
+        ),
+        MapsCmd::DemProbe { dem, at } => {
+            let pts = at
+                .iter()
+                .map(|s| LatLon::parse(s))
+                .collect::<Result<Vec<_>>>()?;
+            maps::cmd_dem_probe(&dem, &pts)
+        }
     }
 }

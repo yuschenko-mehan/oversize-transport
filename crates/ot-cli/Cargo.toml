@@ -21,3 +21,4 @@ ot-publicist.workspace = true
 ot-documents.workspace = true
 clap.workspace = true
 serde_json.workspace = true
+ureq.workspace = true

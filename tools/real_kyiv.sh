@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Справжні офлайн-карти для Київщини: завантаження, імпорт, маршрут і навігація без GPS.
+# Мережа потрібна лише на кроці 1 (один раз). Дані лягають у data/real (є в .gitignore) або в $OT_DATA_DIR.
+#
+#   tools/real_kyiv.sh            # усе
+#   tools/real_kyiv.sh --dem-only # лише рельєф (≈ 400 МБ), без OpenStreetMap
+#
+# Ліцензії: OpenStreetMap — ODbL 1.0 (© OpenStreetMap contributors); Copernicus DEM GLO-30 — безоплатно з атрибуцією.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+DATA="${OT_DATA_DIR:-data/real}"
+BIN="cargo run --release --quiet --bin oversize --"
+
+$BIN maps fetch --area kyiv --dir "$DATA" "$@"
+
+if [ -f "$DATA/osm/ukraine-latest.osm.pbf" ]; then
+  $BIN maps import --osm "$DATA/osm/ukraine-latest.osm.pbf" --area kyiv --out "$DATA/kyiv"
+  # база в Києві → Біла Церква, бульдозер на тралі 3,9 × 4,3 м, 52 т
+  $BIN route --shipment data/shipments/bulldozer_lowbed.json \
+    --roads "$DATA/kyiv/roads.geojson" --dem "$DATA/dem/copernicus" \
+    --from 50.4501,30.5234 --to 49.7968,30.1311 --out out/real
+  $BIN localize-sim --route out/real/marshrut.geojson \
+    --landmarks "$DATA/kyiv/landmarks.geojson" --dem "$DATA/dem/copernicus" --length-km 30
+fi
+$BIN demo --real "$DATA" --out out/demo

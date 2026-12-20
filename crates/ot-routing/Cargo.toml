@@ -10,3 +10,6 @@ ot-maps.workspace = true
 ot-hazards.workspace = true
 ot-rules.workspace = true
 serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

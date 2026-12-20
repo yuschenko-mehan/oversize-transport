@@ -8,4 +8,6 @@
 * `docs/` — чернетки українських документів (Markdown і DOCX) та схема маршруту `skhema_marshrutu.svg`.
 * `international/` — ті самі дані за правилами Польщі, план дозволів Україна → Польща, машинні переклади польською (`*.pl.md`).
 
+* `real/navigatsiya_relief.md` — навігація без GPS на справжньому рельєфі Copernicus DEM (20.12.2026).
+
 Оновити: `cargo run --bin oversize -- demo --out out/demo` і скопіювати потрібне сюди.

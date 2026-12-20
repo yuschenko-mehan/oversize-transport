@@ -5,6 +5,8 @@
 //! * звірка скану лідара з офлайн-картою орієнтирів — [`icp::Icp2d`];
 //! * звірка профілю висот з цифровою моделлю рельєфу — [`terrain::TerrainMatcher`].
 //!
+//! [`route_sim`] перевіряє все це вздовж справжнього маршруту з карти OpenStreetMap і рельєфу Copernicus.
+//!
 //! GNSS — лише необов'язкове джерело, якому не довіряють наосліп: [`gnss::GnssGuard`]
 //! відкидає стрибки, неможливі швидкості й узгоджені зсуви, характерні для підміни (спуфінгу).
 
@@ -12,6 +14,7 @@ pub mod ekf;
 pub mod gnss;
 pub mod icp;
 pub mod localizer;
+pub mod route_sim;
 pub mod sim;
 pub mod terrain;
 

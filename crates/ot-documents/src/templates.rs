@@ -468,6 +468,10 @@ pub fn route_scheme(ctx: &DocContext) -> Option<Document> {
     b.push(Block::Para(
         "Малюнок схеми: файл skhema_marshrutu.svg.".into(),
     ));
+    if !r.attribution.is_empty() {
+        b.push(Block::Heading(2, "Джерела карти".into()));
+        b.push(Block::Bullets(r.attribution.clone()));
+    }
     Some(Document {
         id: "skhema_marshrutu".into(),
         title: "Схема маршруту".into(),

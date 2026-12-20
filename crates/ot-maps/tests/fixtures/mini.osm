@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ВИГАДАНІ дані у форматі OpenStreetMap для тестів імпортера; не копія реальної карти. -->
+<osm version="0.6" generator="ot-maps test">
+  <node id="1" version="1" lat="50.1" lon="30.01"/>
+  <node id="2" version="1" lat="50.1" lon="30.04"/>
+  <node id="3" version="1" lat="50.1" lon="30.08"/>
+  <node id="4" version="1" lat="50.1" lon="30.12"/>
+  <node id="5" version="1" lat="50.1" lon="30.16"/>
+  <node id="20" version="1" lat="50.05" lon="30.04"/>
+  <node id="21" version="1" lat="50.07" lon="30.04"/>
+  <node id="30" version="1" lat="50.075" lon="30.03"/>
+  <node id="31" version="1" lat="50.075" lon="30.05"/>
+  <node id="40" version="1" lat="50.15" lon="30.08"/>
+  <node id="41" version="1" lat="50.12" lon="30.08">
+    <tag k="railway" v="level_crossing"/>
+  </node>
+  <node id="50" version="1" lat="50.13" lon="30.07">
+    <tag k="power" v="tower"/>
+  </node>
+  <node id="51" version="1" lat="50.13" lon="30.09">
+    <tag k="power" v="tower"/>
+  </node>
+  <node id="60" version="1" lat="50.14" lon="30.12"/>
+  <node id="61" version="1" lat="50.12" lon="30.12">
+    <tag k="barrier" v="height_restrictor"/>
+    <tag k="maxheight" v="3.8"/>
+  </node>
+  <node id="70" version="1" lat="50.1" lon="30.19"/>
+  <node id="80" version="1" lat="50.16" lon="30.12"/>
+  <node id="90" version="1" lat="50.03" lon="30.06"/>
+  <node id="91" version="1" lat="50.02" lon="30.07"/>
+  <node id="95" version="1" lat="50.18" lon="30.18"/>
+  <node id="96" version="1" lat="50.19" lon="30.19"/>
+  <node id="99" version="1" lat="50.111" lon="30.13">
+    <tag k="highway" v="street_lamp"/>
+  </node>
+  <node id="500" version="1" lat="49.99" lon="29.99"/>
+  <node id="501" version="1" lat="50.21" lon="29.99"/>
+  <node id="502" version="1" lat="50.21" lon="30.06"/>
+  <node id="503" version="1" lat="49.99" lon="30.06"/>
+  <node id="504" version="1" lat="50.21" lon="30.21"/>
+  <node id="505" version="1" lat="49.99" lon="30.21"/>
+  <way id="100" version="1">
+    <nd ref="1"/>
+    <nd ref="2"/>
+    <nd ref="3"/>
+    <tag k="highway" v="trunk"/>
+    <tag k="name" v="Траса Т-тест (вигадана)"/>
+    <tag k="ref" v="Т-00-00"/>
+  </way>
+  <way id="101" version="1">
+    <nd ref="3"/>
+    <nd ref="4"/>
+    <tag k="highway" v="trunk"/>
+    <tag k="name" v="Міст-тест (вигаданий)"/>
+    <tag k="bridge" v="yes"/>
+    <tag k="layer" v="1"/>
+    <tag k="maxweight" v="40"/>
+  </way>
+  <way id="102" version="1">
+    <nd ref="2"/>
+    <nd ref="21"/>
+    <nd ref="20"/>
+    <tag k="highway" v="secondary"/>
+    <tag k="name" v="Дорога під залізницею (вигадана)"/>
+  </way>
+  <way id="103" version="1">
+    <nd ref="3"/>
+    <nd ref="41"/>
+    <nd ref="40"/>
+    <tag k="highway" v="tertiary"/>
+    <tag k="name" v="Дорога через переїзд (вигадана)"/>
+  </way>
+  <way id="104" version="1">
+    <nd ref="4"/>
+    <nd ref="61"/>
+    <nd ref="60"/>
+    <tag k="highway" v="unclassified"/>
+    <tag k="name" v="Під обмежувачем (вигадана)"/>
+  </way>
+  <way id="105" version="1">
+    <nd ref="5"/>
+    <nd ref="70"/>
+    <tag k="highway" v="residential"/>
+    <tag k="oneway" v="-1"/>
+    <tag k="name" v="Одностороння (вигадана)"/>
+  </way>
+  <way id="106" version="1">
+    <nd ref="60"/>
+    <nd ref="80"/>
+    <tag k="highway" v="residential"/>
+    <tag k="hgv" v="no"/>
+    <tag k="name" v="Без вантажівок (вигадана)"/>
+  </way>
+  <way id="107" version="1">
+    <nd ref="20"/>
+    <nd ref="90"/>
+    <tag k="highway" v="unclassified"/>
+    <tag k="surface" v="dirt"/>
+  </way>
+  <way id="108" version="1">
+    <nd ref="90"/>
+    <nd ref="91"/>
+    <tag k="highway" v="footway"/>
+  </way>
+  <way id="109" version="1">
+    <nd ref="95"/>
+    <nd ref="96"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Відірвана (вигадана)"/>
+  </way>
+  <way id="110" version="1">
+    <nd ref="4"/>
+    <nd ref="5"/>
+    <tag k="highway" v="trunk"/>
+    <tag k="name" v="Траса Т-тест (вигадана)"/>
+  </way>
+  <way id="200" version="1">
+    <nd ref="30"/>
+    <nd ref="31"/>
+    <tag k="railway" v="rail"/>
+    <tag k="bridge" v="yes"/>
+    <tag k="layer" v="1"/>
+  </way>
+  <way id="300" version="1">
+    <nd ref="50"/>
+    <nd ref="51"/>
+    <tag k="power" v="line"/>
+    <tag k="voltage" v="110000"/>
+  </way>
+  <way id="600" version="1">
+    <nd ref="500"/>
+    <nd ref="501"/>
+    <nd ref="502"/>
+    <tag k="boundary" v="administrative"/>
+  </way>
+  <way id="601" version="1">
+    <nd ref="502"/>
+    <nd ref="503"/>
+    <tag k="boundary" v="administrative"/>
+  </way>
+  <way id="603" version="1">
+    <nd ref="503"/>
+    <nd ref="500"/>
+    <tag k="boundary" v="administrative"/>
+  </way>
+  <way id="602" version="1">
+    <nd ref="502"/>
+    <nd ref="504"/>
+    <nd ref="505"/>
+    <nd ref="503"/>
+    <tag k="boundary" v="administrative"/>
+  </way>
+  <relation id="700" version="1">
+    <member type="way" ref="600" role="outer"/>
+    <member type="way" ref="601" role="outer"/>
+    <member type="way" ref="603" role="outer"/>
+    <tag k="boundary" v="administrative"/>
+    <tag k="admin_level" v="4"/>
+    <tag k="name" v="Тестова область (вигадана)"/>
+  </relation>
+  <relation id="701" version="1">
+    <member type="way" ref="602" role="outer"/>
+    <member type="way" ref="601" role="outer"/>
+    <tag k="boundary" v="administrative"/>
+    <tag k="admin_level" v="4"/>
+    <tag k="name" v="Інша область (вигадана)"/>
+  </relation>
+</osm>

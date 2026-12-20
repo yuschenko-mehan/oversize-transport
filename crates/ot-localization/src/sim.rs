@@ -6,15 +6,15 @@ use crate::icp::Icp2d;
 use crate::localizer::Localizer;
 use serde::Serialize;
 
-struct Rng(u64);
+pub(crate) struct Rng(pub(crate) u64);
 impl Rng {
-    fn f(&mut self) -> f64 {
+    pub(crate) fn f(&mut self) -> f64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         (self.0 >> 11) as f64 / (1u64 << 53) as f64
     }
-    fn g(&mut self, s: f64) -> f64 {
+    pub(crate) fn g(&mut self, s: f64) -> f64 {
         ((0..4).map(|_| self.f()).sum::<f64>() - 2.0) * s * 3f64.sqrt()
     }
 }

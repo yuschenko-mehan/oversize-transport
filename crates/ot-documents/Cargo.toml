@@ -8,5 +8,6 @@ edition.workspace = true
 ot-core.workspace = true
 ot-rules.workspace = true
 ot-routing.workspace = true
+ot-maps.workspace = true
 ot-hazards.workspace = true
 zip.workspace = true

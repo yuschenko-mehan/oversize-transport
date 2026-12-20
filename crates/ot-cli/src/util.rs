@@ -11,7 +11,7 @@ use ot_core::{Error, Lang, LatLon, Result, Shipment, Units};
 use ot_documents::{build_all, DocContext, Document};
 use ot_hazards::{HazardIndex, Policy};
 use ot_localization::sim::SimResult;
-use ot_maps::{Dem, RoadNetwork};
+use ot_maps::{DemSet, ElevationModel, RoadNetwork};
 use ot_perception::camera::{synthetic_frame, RgbImage};
 use ot_perception::synthetic::{demo_scene, SceneLayout};
 use ot_perception::{analyze_terrain, Envelope, PointCloud};
@@ -74,7 +74,7 @@ pub fn load_rules(spec: &str) -> Result<Vec<Jurisdiction>> {
 pub struct World {
     pub roads: RoadNetwork,
     pub hazards: HazardIndex,
-    pub dem: Option<Dem>,
+    pub dem: Option<DemSet>,
 }
 
 pub fn load_world(
@@ -82,6 +82,7 @@ pub fn load_world(
     hazards: Option<&Path>,
     dem: Option<&Path>,
     origin: LatLon,
+    area: &[LatLon],
 ) -> Result<World> {
     let roads = RoadNetwork::load_geojson(roads)?;
     if roads.edges.is_empty() {
@@ -91,7 +92,10 @@ pub fn load_world(
         Some(p) => HazardIndex::load(p, Policy::default(), origin)?,
         None => HazardIndex::empty(origin),
     };
-    let dem = dem.map(Dem::load).transpose()?;
+    // рельєф лише навколо початку й кінця (тайли області займають сотні МБ)
+    let dem = dem
+        .map(|p| crate::maps::load_dem_for(p, area, 0.5))
+        .transpose()?;
     Ok(World {
         roads,
         hazards,
@@ -106,12 +110,12 @@ pub fn plan_route(
     from: LatLon,
     to: LatLon,
 ) -> Result<RoutePlan> {
-    Planner::new(&w.roads, &w.hazards, w.dem.as_ref()).plan(
-        from,
-        to,
-        &s.convoy,
-        &RoutingOptions::from_limits(&j.limits),
+    Planner::new(
+        &w.roads,
+        &w.hazards,
+        w.dem.as_ref().map(|d| d as &dyn ElevationModel),
     )
+    .plan(from, to, &s.convoy, &RoutingOptions::from_limits(&j.limits))
 }
 
 pub fn assess_with_route(j: &Jurisdiction, s: &Shipment, route: Option<&RoutePlan>) -> Assessment {
@@ -128,7 +132,7 @@ pub fn route_geojson(r: &RoutePlan) -> serde_json::Value {
     let coords: Vec<[f64; 2]> = r.polyline.iter().map(|p| [p.lon, p.lat]).collect();
     let mut features = vec![serde_json::json!({
         "type": "Feature",
-        "properties": {"name": "маршрут", "length_km": r.length_m / 1000.0, "status": "чернетка"},
+        "properties": {"name": "маршрут", "length_km": r.length_m / 1000.0, "status": "чернетка", "attribution": r.attribution},
         "geometry": {"type": "LineString", "coordinates": coords}
     })];
     for s in &r.structures {
@@ -260,6 +264,9 @@ pub fn print_route(ui: &Ui, r: &RoutePlan) {
     for w in &r.warnings {
         println!("  ! {w}");
     }
+    for a in &r.attribution {
+        println!("  Карта: {a}");
+    }
 }
 
 pub fn print_sim(r: &SimResult) {
@@ -299,12 +306,15 @@ pub fn cmd_route(
 ) -> Result<()> {
     let s = Shipment::load(shipment)?;
     let j = load_rules(&s.jurisdiction)?.remove(0);
-    let w = load_world(roads, hazards, dem, from)?;
+    let w = load_world(roads, hazards, dem, from, &[from, to])?;
     for wmsg in w.hazards.data_warnings(&today()) {
         println!("! {wmsg}");
     }
     let r = plan_route(&w, &s, &j, from, to)?;
     print_route(ui, &r);
+    if let Some(a) = w.dem.as_ref().and_then(crate::maps::dem_attribution) {
+        println!("  {a}");
+    }
     if let Some(dir) = out {
         std::fs::create_dir_all(dir)?;
         std::fs::write(
@@ -335,7 +345,7 @@ pub fn cmd_docs(
 ) -> Result<()> {
     let s = Shipment::load(shipment)?;
     let js = load_rules(rules.unwrap_or(&s.jurisdiction))?;
-    let w = load_world(roads, hazards, dem, from)?;
+    let w = load_world(roads, hazards, dem, from, &[from, to])?;
     let route = plan_route(&w, &s, &js[0], from, to)?;
     print_route(ui, &route);
     let today = today();
@@ -717,4 +727,98 @@ pub fn cmd_sample(out: &Path) -> Result<()> {
         out.join("frame.ppm").display()
     );
     Ok(())
+}
+
+pub fn print_route_sim(r: &ot_localization::route_sim::RouteSimResult) {
+    println!(
+        "Навігація вздовж маршруту з карти: {:.1} км за {:.0} с",
+        r.length_m / 1000.0,
+        r.duration_s
+    );
+    println!(
+        "  орієнтирів з карти біля маршруту: {}; звірок лідара: {}; звірок з рельєфом: {} (відкинуто як неоднозначні: {})",
+        r.landmarks_near_route, r.lidar_fixes, r.terrain_fixes, r.terrain_rejected
+    );
+    println!(
+        "  похибка: в кінці {:.1} м (злиття) проти {:.1} м (лише одометрія); середня {:.1} м, найбільша {:.1} м",
+        r.final_error_fused_m, r.final_error_odometry_only_m, r.mean_error_fused_m, r.max_error_fused_m
+    );
+    println!(
+        "  GNSS: прийнято {}, відкинуто/підміна {}, глушіння {}, прийнято підмінених: {}",
+        r.gnss_trusted, r.gnss_rejected_or_spoofed, r.gnss_jammed, r.spoofed_fixes_accepted
+    );
+    for e in &r.events {
+        println!("  · {e}");
+    }
+    println!(
+        "  (датчики симульовані; {})",
+        if r.landmarks_near_route > 0 {
+            "орієнтири й рельєф з карти справжні"
+        } else {
+            "рельєф справжній, орієнтирів немає"
+        }
+    );
+}
+
+/// Перша лінія з GeoJSON маршруту (з команд route чи demo).
+pub fn route_line(path: &Path) -> Result<Vec<LatLon>> {
+    let (f, _) = ot_maps::geojson::load(path)?;
+    f.into_iter()
+        .find_map(|f| match f.geometry {
+            ot_maps::Geometry::LineString(l) => Some(l),
+            _ => None,
+        })
+        .ok_or_else(|| Error::invalid(format!("{}: немає лінії маршруту", path.display())))
+}
+
+/// Навігація без GPS уздовж справжнього маршруту: орієнтири з OSM, рельєф з DEM.
+pub fn cmd_localize_route(
+    route: &Path,
+    landmarks: Option<&Path>,
+    dem: Option<&Path>,
+    length_km: f64,
+    seed: u64,
+) -> Result<ot_localization::route_sim::RouteSimResult> {
+    use ot_localization::route_sim::{simulate_route, RouteSimOptions};
+    let line = route_line(route)?;
+    let frame = ot_core::LocalFrame::new(line[0]);
+    let path: Vec<(f64, f64)> = line.iter().map(|p| frame.to_xy(p)).collect();
+    let near = ot_maps::BBox::around(&line, 0.01).expect("непорожній маршрут");
+    let lm: Vec<(f64, f64)> = match landmarks {
+        Some(p) => ot_maps::geojson::load(p)?
+            .0
+            .into_iter()
+            .filter_map(|f| match f.geometry {
+                ot_maps::Geometry::Point(q) if near.contains(&q) => Some(frame.to_xy(&q)),
+                _ => None,
+            })
+            .collect(),
+        None => Vec::new(),
+    };
+    let d = dem
+        .map(|p| crate::maps::load_dem_for(p, &line, 0.05))
+        .transpose()?;
+    let hm = d
+        .as_ref()
+        .map(|d| move |x: f64, y: f64| d.elevation(&frame.to_latlon(x, y)));
+    let opts = RouteSimOptions {
+        max_length_m: length_km * 1000.0,
+        seed,
+        ..Default::default()
+    };
+    let r = simulate_route(
+        &path,
+        &lm,
+        hm.as_ref().map(|f| f as &dyn ot_localization::HeightMap),
+        &opts,
+    )
+    .ok_or_else(|| Error::invalid("маршрут закороткий для симуляції"))?;
+    print_route_sim(&r);
+    if let Some(a) = d.as_ref().and_then(crate::maps::dem_attribution) {
+        println!("  {a}");
+    }
+    if landmarks.is_some() {
+        println!("  Орієнтири: {}", ot_maps::attribution::OSM_SHORT);
+    }
+    Ok(r)
 }
