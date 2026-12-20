@@ -1,0 +1,7 @@
+oversize-transport
+Copyright 2026 the oversize-transport authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+Third-party data (OpenStreetMap, Copernicus DEM, ESA WorldCover, JRC Global Surface Water,
+Copernicus Sentinel-2) is not covered by this licence and keeps its own terms; see README.md,
+section "Дані й атрибуції".

@@ -481,3 +481,8 @@ oversize community policy --public-consent true           # лише якщо в
 зберігаючи вказівку на автора й текст ліцензії. Дані сторонніх джерел мають власні ліцензії (див. «Дані й атрибуції»).
 
 Code is licensed under the [Apache License 2.0](LICENSE). Third-party data keeps its own licences (see above).
+
+## Автор
+
+Автор проєкту: ORCID [0000-0002-0401-3787](https://orcid.org/0000-0002-0401-3787).
+Author: ORCID [0000-0002-0401-3787](https://orcid.org/0000-0002-0401-3787).
