@@ -2,12 +2,15 @@
 
 use crate::llm::TextModel;
 use ot_core::{Error, Result};
-use serde::Serialize;
-use std::path::PathBuf;
+use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
+use std::path::{Path, PathBuf};
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Question {
+    #[serde(default)]
     pub topic: String,
+    #[serde(default)]
     pub context: String,
     pub ask: String,
 }
@@ -20,10 +23,16 @@ pub struct Answer {
     pub pending: bool,
 }
 
-pub trait SecondOpinion {
+/// Джерело другої думки. `Send + Sync`, бо паралельний Писар ([`crate::pisar_parallel`])
+/// питає одне джерело з кількох потоків.
+pub trait SecondOpinion: Send + Sync {
     fn name(&self) -> String;
     /// Чи передає дані за межі цього комп'ютера.
     fn leaves_device(&self) -> bool;
+    /// Скільки запитів це джерело реально приймає одночасно (решта чекає своєї черги).
+    fn max_parallel(&self) -> usize {
+        1
+    }
     fn ask(&self, q: &Question) -> Result<Answer>;
 }
 
@@ -41,14 +50,19 @@ fn render(q: &Question) -> String {
 pub struct ModelPisar<M: TextModel> {
     pub model: M,
     pub remote: bool,
+    /// Одночасних запитів. Локальна Ollama на одній відеокарті фактично відповідає по черзі: 1.
+    pub max_parallel: usize,
 }
 
-impl<M: TextModel> SecondOpinion for ModelPisar<M> {
+impl<M: TextModel + Send + Sync> SecondOpinion for ModelPisar<M> {
     fn name(&self) -> String {
         self.model.name()
     }
     fn leaves_device(&self) -> bool {
         self.remote
+    }
+    fn max_parallel(&self) -> usize {
+        self.max_parallel.max(1)
     }
     fn ask(&self, q: &Question) -> Result<Answer> {
         Ok(Answer {
@@ -63,6 +77,8 @@ impl<M: TextModel> SecondOpinion for ModelPisar<M> {
 /// Очікується `POST {url}` з JSON `{"prompt": "..."}` і відповідь `{"text": "..."}`.
 pub struct DanteBridge {
     pub url: String,
+    /// Кожен одночасний запит — окрема вкладка Chrome, тож кілька, а не десятки (типово 3).
+    pub max_parallel: usize,
 }
 
 impl SecondOpinion for DanteBridge {
@@ -71,6 +87,9 @@ impl SecondOpinion for DanteBridge {
     }
     fn leaves_device(&self) -> bool {
         true
+    }
+    fn max_parallel(&self) -> usize {
+        self.max_parallel.max(1)
     }
     fn ask(&self, q: &Question) -> Result<Answer> {
         let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -109,16 +128,19 @@ impl SecondOpinion for OutboxPisar {
     fn leaves_device(&self) -> bool {
         false
     }
+    /// Файли пишуться паралельно без обмежень: номер займається атомарно ([`claim_outbox_file`]).
+    fn max_parallel(&self) -> usize {
+        usize::MAX
+    }
     fn ask(&self, q: &Question) -> Result<Answer> {
-        std::fs::create_dir_all(&self.dir)?;
-        let n = std::fs::read_dir(&self.dir)?.count() + 1;
-        let path = self.dir.join(format!("pisar-{n:03}.md"));
-        std::fs::write(
-            &path,
+        use std::io::Write;
+        let (path, mut file) = claim_outbox_file(&self.dir)?;
+        file.write_all(
             format!(
                 "# Питання для другої думки\n\n_Системна роль:_ {PISAR_SYSTEM}\n\n{}\n",
                 render(q)
-            ),
+            )
+            .as_bytes(),
         )?;
         Ok(Answer {
             source: self.name(),
@@ -128,25 +150,78 @@ impl SecondOpinion for OutboxPisar {
     }
 }
 
+/// Займає наступний вільний файл `pisar-NNN.md` у теці. Номер береться після найбільшого
+/// наявного, а файл створюється з `create_new`, тож одночасні записи (з кількох потоків чи
+/// навіть кількох запущених програм) ніколи не перезапишуть одне одного.
+pub fn claim_outbox_file(dir: &Path) -> Result<(PathBuf, std::fs::File)> {
+    std::fs::create_dir_all(dir)?;
+    let mut n = std::fs::read_dir(dir)?
+        .filter_map(|e| e.ok())
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            name.strip_prefix("pisar-")?
+                .strip_suffix(".md")?
+                .parse::<u32>()
+                .ok()
+        })
+        .max()
+        .unwrap_or(0)
+        + 1;
+    loop {
+        let path = dir.join(format!("pisar-{n:03}.md"));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(f) => return Ok((path, f)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
+            Err(e) => return Err(e.into()),
+        }
+    }
+}
+
+pub const SKIPPED_REMOTE: &str = "пропущено (передача даних назовні вимкнена)";
+
 /// Ланцюжок джерел: перше, що відповіло. Джерела, що передають дані назовні, пропускаються,
-/// якщо `allow_remote = false`.
+/// якщо `allow_remote = false`; якщо `redact_remote = true`, вони отримують контекст і питання
+/// із загрубленими координатами ([`redact_coordinates`]), а локальні джерела — повні.
+///
+/// Кілька питань чи кілька джерел одночасно: [`crate::pisar_parallel`].
 pub struct PisarChain {
     pub sources: Vec<Box<dyn SecondOpinion>>,
     pub allow_remote: bool,
+    pub redact_remote: bool,
 }
 
 impl PisarChain {
+    /// Чи можна питати це джерело за поточними налаштуваннями.
+    pub fn allowed(&self, s: &dyn SecondOpinion) -> bool {
+        self.allow_remote || !s.leaves_device()
+    }
+
+    /// Питання саме для цього джерела: для зовнішніх — із загрубленими координатами.
+    pub fn prepare<'q>(&self, s: &dyn SecondOpinion, q: &'q Question) -> Cow<'q, Question> {
+        if self.redact_remote && s.leaves_device() {
+            Cow::Owned(Question {
+                topic: redact_coordinates(&q.topic),
+                context: redact_coordinates(&q.context),
+                ask: redact_coordinates(&q.ask),
+            })
+        } else {
+            Cow::Borrowed(q)
+        }
+    }
+
+    /// Послідовно: перше джерело, що відповіло.
     pub fn ask(&self, q: &Question) -> Result<(Answer, Vec<String>)> {
         let mut log = Vec::new();
         for s in &self.sources {
-            if s.leaves_device() && !self.allow_remote {
-                log.push(format!(
-                    "{}: пропущено (передача даних назовні вимкнена)",
-                    s.name()
-                ));
+            if !self.allowed(s.as_ref()) {
+                log.push(format!("{}: {SKIPPED_REMOTE}", s.name()));
                 continue;
             }
-            match s.ask(q) {
+            match s.ask(&self.prepare(s.as_ref(), q)) {
                 Ok(a) => return Ok((a, log)),
                 Err(e) => log.push(format!("{}: {e}", s.name())),
             }
@@ -230,17 +305,21 @@ mod tests {
                 Box::new(ModelPisar {
                     model: Echo,
                     remote: true,
+                    max_parallel: 1,
                 }),
                 Box::new(ModelPisar {
                     model: Down,
                     remote: false,
+                    max_parallel: 1,
                 }),
                 Box::new(ModelPisar {
                     model: Echo,
                     remote: false,
+                    max_parallel: 1,
                 }),
             ],
             allow_remote: false,
+            redact_remote: true,
         };
         let (a, log) = chain.ask(&q()).unwrap();
         assert!(a.text.contains("чи проїде"));
@@ -255,6 +334,57 @@ mod tests {
         assert!(a.pending);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn outbox_numbers_never_collide_when_written_at_once() {
+        let dir = std::env::temp_dir().join(format!("ot-pisar-par-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("pisar-007.md"), "старе").unwrap();
+        std::fs::write(dir.join("notatka.txt"), "не питання").unwrap();
+        let outbox = OutboxPisar { dir: dir.clone() };
+        std::thread::scope(|sc| {
+            for _ in 0..16 {
+                sc.spawn(|| outbox.ask(&q()).unwrap());
+            }
+        });
+        let mut names: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|n| n.starts_with("pisar-"))
+            .collect();
+        names.sort();
+        assert_eq!(names.len(), 17);
+        assert_eq!(names[1], "pisar-008.md");
+        assert_eq!(names[16], "pisar-023.md");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn remote_sources_get_redacted_question_local_get_full() {
+        let chain = PisarChain {
+            sources: vec![],
+            allow_remote: true,
+            redact_remote: true,
+        };
+        let qq = Question {
+            topic: "ЛЕП".into(),
+            context: "опора 50.4501, 30.5234".into(),
+            ask: "що робити?".into(),
+        };
+        let remote = ModelPisar {
+            model: Echo,
+            remote: true,
+            max_parallel: 1,
+        };
+        let local = ModelPisar {
+            model: Echo,
+            remote: false,
+            max_parallel: 1,
+        };
+        assert_eq!(chain.prepare(&remote, &qq).context, "опора 50.4x, 30.5x");
+        assert_eq!(chain.prepare(&local, &qq).context, "опора 50.4501, 30.5234");
     }
 
     #[test]

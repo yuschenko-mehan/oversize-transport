@@ -78,6 +78,32 @@ oversize pisar --question "Як погодити підняття дротів?"
 oversize rules --show UA
 ```
 
+### Писар: кілька питань і джерел одночасно
+
+```bash
+# кожен документ з теки — окреме питання зі своїм текстом, усі паралельно, один зведений звіт
+oversize pisar --docs out/demo/docs --report out/pisar/zvit.md
+
+# кожна споруда на маршруті (міст, переїзд, ЛЕП) — окреме питання
+oversize pisar --route out/demo/marshrut.geojson --context "Автопоїзд 4,3 м заввишки, 52 т" --report out/pisar/marshrut.md
+
+# те саме питання до всіх ШІ водночас: відповіді поруч, звіт позначає, де «так» і «ні» розходяться
+oversize pisar --compare --allow-remote --question "Чи проїде 4,3 м під ЛЕП 4,9 м?"
+
+# кілька питань у рядку або з JSON-файлу [{"topic": "...", "context": "...", "ask": "..."}]
+oversize pisar --question "Перше питання" --question "Друге питання" --questions-file pytannya.json
+```
+
+* Без `--compare` кожне питання йде ланцюжком джерел до першої відповіді, як раніше; з `--compare` — до всіх дозволених
+  джерел. Одне питання без `--compare` і `--report` поводиться точно як раніше.
+* `--parallel N` — скільки задач виконується одночасно (типово 8). Окремо кожне джерело має свій ліміт, решта чекає черги:
+  Ollama — `OT_OLLAMA_PARALLEL` (типово 1, бо одна відеокарта фактично відповідає по черзі), міст DANTE — `OT_DANTE_PARALLEL`
+  (типово 3, кожен запит — вкладка Chrome), сервіс, сумісний з OpenAI, — `OT_OPENAI_PARALLEL` (типово 4). «Вихідні» пишуться
+  без обмежень, номери файлів `pisar-NNN.md` не конфліктують навіть при одночасному записі.
+* Зовнішні джерела бачать лише загрублені координати, локальні — повні. Без `--allow-remote` зовнішні джерела пропускаються.
+* У коді: `PisarChain::ask_many(&питання, Mode::First | Mode::All, потоки)` і `PisarChain::ask_all(&питання)` у
+  `ot_ai::pisar_parallel`; `Report::to_markdown()` дає зведений звіт.
+
 Прапорці `--lang uk|en|pl` і `--units metric|imperial` змінюють мову службових написів і одиниці у звітах.
 
 ### ШІ (необов'язково)
@@ -87,7 +113,8 @@ oversize rules --show UA
 * **Сервіс, сумісний з OpenAI** (LM Studio, vLLM, Groq, OpenRouter): `OT_OPENAI_URL`, `OT_OPENAI_MODEL`, назва змінної
   з ключем у `OT_OPENAI_KEY_ENV`. Вмикається лише з `--allow-remote`; точні координати перед відправкою загрублюються до 0,1°.
 * **Писар DANTE**: `OT_DANTE_URL` — адреса локального HTTP-мосту, що приймає `{"prompt": "..."}` і повертає `{"text": "..."}`.
-  Такого мосту в DANTE ще немає — його треба додати з боку DANTE.
+  Такого мосту в DANTE ще немає — його треба додати з боку DANTE. Міст має приймати кілька запитів одночасно
+  (скільки — `OT_DANTE_PARALLEL`, типово 3).
 * **Нейромережа для лідара/камери**: реалізуйте `ot_perception::infer::InferenceBackend` (наприклад, через крейт `ort` для ONNX Runtime)
   і передайте в `ModelPointSegmenter` / `ModelFrameAnalyzer`. Якщо модель не спрацює, `SegmenterWithFallback` повернеться до геометричного методу.
 

@@ -124,12 +124,44 @@ enum Cmd {
         #[arg(long, default_value_t = 0.1)]
         margin: f64,
     },
-    /// Писар: друга думка від ШІ (за замовчуванням лише локально)
+    /// Писар: друга думка від ШІ (за замовчуванням лише локально); кілька питань і джерел одночасно
     Pisar {
-        #[arg(long)]
-        question: String,
+        /// Питання; можна кілька: --question "..." --question "..."
+        #[arg(long = "question")]
+        questions: Vec<String>,
+        /// Спільний контекст (для --question; до --docs і --route додається в кінець)
         #[arg(long, default_value = "")]
         context: String,
+        /// JSON-файл з питаннями: [{"topic": "...", "context": "...", "ask": "..."}]
+        #[arg(long)]
+        questions_file: Option<PathBuf>,
+        /// Тека з документами (.md, .txt): кожен документ — окреме питання зі своїм текстом
+        #[arg(long)]
+        docs: Option<PathBuf>,
+        /// Питання до кожного документа з --docs
+        #[arg(
+            long,
+            default_value = "Перевір документ: чи все узгоджено, чого бракує і що виправити?"
+        )]
+        docs_ask: String,
+        /// GeoJSON маршруту (з команди route чи demo): кожна споруда на шляху — окреме питання
+        #[arg(long)]
+        route: Option<PathBuf>,
+        /// Питання до кожної ділянки з --route
+        #[arg(
+            long,
+            default_value = "Як безпечно пройти цю ділянку з нашим вантажем і що треба погодити?"
+        )]
+        route_ask: String,
+        /// Питати всі джерела водночас і показати відповіді поруч (замість першого, що відповіло)
+        #[arg(long)]
+        compare: bool,
+        /// Скільки задач виконувати одночасно (ліміти джерел діють окремо)
+        #[arg(long, default_value_t = ot_ai::pisar_parallel::DEFAULT_WORKERS)]
+        parallel: usize,
+        /// Куди зберегти зведений звіт (Markdown); без нього звіт друкується
+        #[arg(long)]
+        report: Option<PathBuf>,
         /// Дозволити хмарні сервіси (OT_OPENAI_URL, OT_OPENAI_MODEL, OT_OPENAI_KEY_ENV) і міст DANTE (OT_DANTE_URL)
         #[arg(long)]
         allow_remote: bool,
@@ -229,11 +261,32 @@ fn run(cli: Cli) -> Result<()> {
             margin,
         } => util::cmd_zir(&image, map_height, lidar_height, convoy_height, margin),
         Cmd::Pisar {
-            question,
+            questions,
             context,
+            questions_file,
+            docs,
+            docs_ask,
+            route,
+            route_ask,
+            compare,
+            parallel,
+            report,
             allow_remote,
             outbox,
-        } => util::cmd_pisar(&question, &context, allow_remote, &outbox),
+        } => util::cmd_pisar(&util::PisarArgs {
+            questions,
+            context,
+            questions_file,
+            docs,
+            docs_ask,
+            route,
+            route_ask,
+            compare,
+            parallel,
+            report,
+            allow_remote,
+            outbox,
+        }),
         Cmd::Rules { show } => util::cmd_rules(show.as_deref()),
         Cmd::Sample { out } => util::cmd_sample(&out),
     }

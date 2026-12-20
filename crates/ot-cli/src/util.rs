@@ -4,6 +4,7 @@ use ot_ai::critic::check_clearance;
 use ot_ai::ollama::{OllamaClient, OllamaText, OllamaVision};
 use ot_ai::openai::OpenAiCompatible;
 use ot_ai::pisar::{DanteBridge, ModelPisar, OutboxPisar, PisarChain, Question, SecondOpinion};
+use ot_ai::pisar_parallel::Mode;
 use ot_ai::translate::{translate_document, LlmTranslator, Translator};
 use ot_ai::zir::Zir;
 use ot_core::{Error, Lang, LatLon, Result, Shipment, Units};
@@ -462,6 +463,15 @@ pub fn cmd_zir(
     Ok(())
 }
 
+/// Ліміт одночасних запитів зі змінної середовища (`0` чи сміття — значення за замовчуванням).
+fn env_limit(var: &str, default: usize) -> usize {
+    std::env::var(var)
+        .ok()
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .filter(|&n| n > 0)
+        .unwrap_or(default)
+}
+
 pub fn pisar_chain(allow_remote: bool, outbox: &Path) -> PisarChain {
     let mut sources: Vec<Box<dyn SecondOpinion>> = Vec::new();
     let client = OllamaClient {
@@ -473,6 +483,8 @@ pub fn pisar_chain(allow_remote: bool, outbox: &Path) -> PisarChain {
         sources.push(Box::new(ModelPisar {
             model: OllamaText { client, model },
             remote: false,
+            // Одна відеокарта фактично відповідає по черзі.
+            max_parallel: env_limit("OT_OLLAMA_PARALLEL", 1),
         }));
     }
     if let (Ok(url), Ok(model)) = (
@@ -487,10 +499,15 @@ pub fn pisar_chain(allow_remote: bool, outbox: &Path) -> PisarChain {
                 timeout: Duration::from_secs(120),
             },
             remote: true,
+            max_parallel: env_limit("OT_OPENAI_PARALLEL", 4),
         }));
     }
     if let Ok(url) = std::env::var("OT_DANTE_URL") {
-        sources.push(Box::new(DanteBridge { url }));
+        sources.push(Box::new(DanteBridge {
+            url,
+            // Кожен запит — вкладка Chrome: кілька, а не десятки.
+            max_parallel: env_limit("OT_DANTE_PARALLEL", 3),
+        }));
     }
     sources.push(Box::new(OutboxPisar {
         dir: outbox.to_path_buf(),
@@ -498,24 +515,167 @@ pub fn pisar_chain(allow_remote: bool, outbox: &Path) -> PisarChain {
     PisarChain {
         sources,
         allow_remote,
+        redact_remote: true,
     }
 }
 
-pub fn cmd_pisar(question: &str, context: &str, allow_remote: bool, outbox: &Path) -> Result<()> {
-    let ctx = if allow_remote {
-        ot_ai::pisar::redact_coordinates(context)
+pub struct PisarArgs {
+    pub questions: Vec<String>,
+    pub context: String,
+    pub questions_file: Option<PathBuf>,
+    pub docs: Option<PathBuf>,
+    pub docs_ask: String,
+    pub route: Option<PathBuf>,
+    pub route_ask: String,
+    pub compare: bool,
+    pub parallel: usize,
+    pub report: Option<PathBuf>,
+    pub allow_remote: bool,
+    pub outbox: PathBuf,
+}
+
+fn with_extra(main: String, extra: &str) -> String {
+    if extra.is_empty() {
+        main
     } else {
-        context.to_string()
-    };
-    let (a, log) = pisar_chain(allow_remote, outbox).ask(&Question {
-        topic: "великогабаритне перевезення".into(),
-        context: ctx,
-        ask: question.into(),
-    })?;
-    for l in log {
-        println!("  · {l}");
+        format!("{main}\n\n{extra}")
     }
-    println!("Писар ({}): {}", a.source, a.text);
+}
+
+/// Кожен документ (.md, .txt) з теки — окреме питання з текстом документа як контекстом.
+pub fn questions_from_docs(dir: &Path, ask: &str, extra: &str) -> Result<Vec<Question>> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.is_file()
+                && matches!(
+                    p.extension().and_then(|x| x.to_str()),
+                    Some("md") | Some("txt")
+                )
+        })
+        .collect();
+    files.sort();
+    let mut out = Vec::new();
+    for f in files {
+        let Ok(text) = std::fs::read_to_string(&f) else {
+            continue;
+        };
+        if text.trim().is_empty() {
+            continue;
+        }
+        let name = f.file_name().unwrap_or_default().to_string_lossy();
+        out.push(Question {
+            topic: format!("документ {name}"),
+            context: with_extra(text, extra),
+            ask: ask.into(),
+        });
+    }
+    Ok(out)
+}
+
+/// Кожна споруда чи перешкода на маршруті (точки з GeoJSON маршруту) — окреме питання.
+pub fn questions_from_route(path: &Path, ask: &str, extra: &str) -> Result<Vec<Question>> {
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
+    let features = v["features"]
+        .as_array()
+        .ok_or_else(|| Error::invalid("у GeoJSON маршруту немає features"))?;
+    let mut out = Vec::new();
+    for f in features {
+        if f["geometry"]["type"] != "Point" {
+            continue;
+        }
+        let c = &f["geometry"]["coordinates"];
+        let (Some(lon), Some(lat)) = (c[0].as_f64(), c[1].as_f64()) else {
+            continue;
+        };
+        let p = &f["properties"];
+        let text = |k: &str| p[k].as_str().unwrap_or("").to_string();
+        let (kind, road, detail) = (text("kind"), text("road"), text("detail"));
+        out.push(Question {
+            topic: format!("ділянка: {road} ({kind})"),
+            context: with_extra(
+                format!("{kind}: {detail}. Дорога: {road}. Координати: {lat:.5}, {lon:.5}."),
+                extra,
+            ),
+            ask: ask.into(),
+        });
+    }
+    Ok(out)
+}
+
+pub fn collect_questions(a: &PisarArgs) -> Result<Vec<Question>> {
+    let mut qs: Vec<Question> = a
+        .questions
+        .iter()
+        .map(|ask| Question {
+            topic: "великогабаритне перевезення".into(),
+            context: a.context.clone(),
+            ask: ask.clone(),
+        })
+        .collect();
+    if let Some(f) = &a.questions_file {
+        let mut more: Vec<Question> = serde_json::from_str(&std::fs::read_to_string(f)?)?;
+        for q in &mut more {
+            if q.topic.is_empty() {
+                q.topic = "великогабаритне перевезення".into();
+            }
+        }
+        qs.extend(more);
+    }
+    if let Some(d) = &a.docs {
+        qs.extend(questions_from_docs(d, &a.docs_ask, &a.context)?);
+    }
+    if let Some(r) = &a.route {
+        qs.extend(questions_from_route(r, &a.route_ask, &a.context)?);
+    }
+    Ok(qs)
+}
+
+pub fn cmd_pisar(a: &PisarArgs) -> Result<()> {
+    let qs = collect_questions(a)?;
+    if qs.is_empty() {
+        return Err(Error::invalid(
+            "немає питань: дайте --question, --questions-file, --docs або --route",
+        ));
+    }
+    let chain = pisar_chain(a.allow_remote, &a.outbox);
+    let mode = if a.compare { Mode::All } else { Mode::First };
+    // Одне питання в звичному режимі — як раніше: ланцюжок до першої відповіді.
+    if qs.len() == 1 && mode == Mode::First && a.report.is_none() {
+        let (ans, log) = chain.ask(&qs[0])?;
+        for l in log {
+            println!("  · {l}");
+        }
+        println!("Писар ({}): {}", ans.source, ans.text);
+        return Ok(());
+    }
+    println!(
+        "Писар: питань {}, одночасно до {} ({})",
+        qs.len(),
+        a.parallel.max(1),
+        if a.compare {
+            "усі джерела водночас"
+        } else {
+            "перше джерело, що відповіло"
+        }
+    );
+    let report = chain.ask_many(&qs, mode, a.parallel);
+    let md = report.to_markdown();
+    match &a.report {
+        Some(path) => {
+            if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+                std::fs::create_dir_all(dir)?;
+            }
+            std::fs::write(path, &md)?;
+            println!("Звіт: {}", path.display());
+            let dis = report.disagreements();
+            if !dis.is_empty() {
+                let nums: Vec<String> = dis.iter().map(|i| (i + 1).to_string()).collect();
+                println!("Джерела розходяться в питаннях: {}", nums.join(", "));
+            }
+        }
+        None => print!("{md}"),
+    }
     Ok(())
 }
 

@@ -366,8 +366,7 @@ impl<'a> Planner<'a> {
             urban |= a.urban;
             let mid = e.geometry[e.geometry.len() / 2];
             if a.bridge {
-                let detail =
-                    format!(
+                let detail = format!(
                         "{}{}",
                         a.max_height_m
                             .map(|h| format!(
