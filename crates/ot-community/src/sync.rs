@@ -8,6 +8,7 @@
 //! Клієнт тягне **всі** записи з сервера, а не лише вздовж маршруту: запит за ділянкою видав би, куди їде колона.
 //! Пароль і записи групи не йдуть звичайним HTTP поза локальною мережею — лише HTTPS.
 
+use crate::group::{open_bundle, seal_bundle, KeyRing, OpenStats, Sealed};
 use crate::radio::RadioProfile;
 use crate::report::{Comment, Report, Visibility, Vote};
 use crate::store::Store;
@@ -30,6 +31,9 @@ pub struct Bundle {
     pub radio: Vec<RadioProfile>,
     #[serde(default)]
     pub comments: Vec<Comment>,
+    /// Записи своєї групи, запечатані ключем групи ([`crate::group`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sealed: Vec<Sealed>,
 }
 
 impl Bundle {
@@ -41,11 +45,16 @@ impl Bundle {
             votes: Vec::new(),
             radio: Vec::new(),
             comments: Vec::new(),
+            sealed: Vec::new(),
         }
     }
 
     pub fn len(&self) -> usize {
-        self.reports.len() + self.votes.len() + self.radio.len() + self.comments.len()
+        self.reports.len()
+            + self.votes.len()
+            + self.radio.len()
+            + self.comments.len()
+            + self.sealed.len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -165,6 +174,10 @@ pub struct SyncSummary {
     pub accepted_by_server: usize,
     pub received: usize,
     pub rejected_locally: Vec<String>,
+    /// Скільки відправлених записів запечатано ключем групи.
+    pub sealed_sent: usize,
+    /// Що сталося з отриманими запечатаними записами.
+    pub opened: OpenStats,
 }
 
 fn agent() -> ureq::Agent {
@@ -190,12 +203,54 @@ fn net_err(what: &str, e: ureq::Error) -> Error {
     }
 }
 
+/// Записи групи для відправлення: запечатані, якщо на пристрої є ключ групи.
+/// Публічному каналу нічого не запечатується (там лише записи «усім»).
+pub fn outgoing(
+    store: &Store,
+    me: &str,
+    audience: Visibility,
+    forward: bool,
+    ring: Option<&KeyRing>,
+    now: i64,
+) -> Result<(Bundle, usize)> {
+    let mut b = store.export(me, audience, forward, now);
+    let sealed = match ring.filter(|r| r.active().is_some()) {
+        Some(r) if audience == Visibility::Group => seal_bundle(&mut b, r)?,
+        _ => 0,
+    };
+    Ok((b, sealed))
+}
+
+/// Приймає пакет: спершу розшифровує запечатане відомими ключами, потім звичайна перевірка.
+pub fn incoming(
+    store: &mut Store,
+    mut b: Bundle,
+    channel: Visibility,
+    ring: Option<&KeyRing>,
+    now: i64,
+) -> (crate::store::MergeStats, OpenStats) {
+    let os = match ring {
+        Some(r) => open_bundle(&mut b, r, now),
+        None => {
+            let unknown = b.sealed.len();
+            b.sealed.clear();
+            OpenStats {
+                unknown_key: unknown,
+                ..OpenStats::default()
+            }
+        }
+    };
+    (store.import(&b, channel, now), os)
+}
+
 /// Відправляє свої записи (і, якщо `forward`, чужі) та забирає нові. Без зв'язку — помилка, дані лишаються локально.
+/// З ключем групи (`ring`) записи «своя група» йдуть на сервер лише запечатаними.
 pub fn sync_http(
     store: &mut Store,
     me: &str,
     t: &SyncTarget,
     forward: bool,
+    ring: Option<&KeyRing>,
     now: i64,
 ) -> Result<SyncSummary> {
     let base = t.base()?;
@@ -203,7 +258,8 @@ pub fn sync_http(
     let auth = t.token.as_ref().map(|k| format!("Bearer {k}"));
     let mut sum = SyncSummary::default();
 
-    let out = store.export(me, t.audience, forward, now);
+    let (out, sealed) = outgoing(store, me, t.audience, forward, ring, now)?;
+    sum.sealed_sent = sealed;
     if !out.is_empty() {
         let mut req = agent.post(format!("{base}/v1/items"));
         if let Some(a) = &auth {
@@ -233,9 +289,10 @@ pub fn sync_http(
         .read_json()
         .map_err(|e| net_err("відповідь сервера", e))?;
     pull.bundle.check_protocol()?;
-    let st = store.import(&pull.bundle, t.audience, now);
+    let (st, os) = incoming(store, pull.bundle, t.audience, ring, now);
     sum.received = st.added;
     sum.rejected_locally = st.rejected;
+    sum.opened = os;
     store.cursors.insert(base, pull.next_cursor);
     Ok(sum)
 }

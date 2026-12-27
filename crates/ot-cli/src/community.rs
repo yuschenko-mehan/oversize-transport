@@ -2,6 +2,7 @@
 
 use clap::Subcommand;
 use ot_community::along::{alerts_along, AlertOptions, COMMUNITY_DISCLAIMER};
+use ot_community::group::{decode_code, KeyRing, MAX_SEALED_TTL_S};
 use ot_community::identity::{fingerprint, Identity};
 use ot_community::kinds::{Measure, ReportKind};
 use ot_community::now_unix;
@@ -10,7 +11,7 @@ use ot_community::radio::{self, compose_profile, RadioMode};
 use ot_community::report::{Verdict, Visibility};
 use ot_community::server::{serve, ServeConfig};
 use ot_community::store::{Store, KEY_FILE};
-use ot_community::sync::{sync_http, Bundle, SyncTarget};
+use ot_community::sync::{incoming, outgoing, sync_http, Bundle, SyncTarget};
 use ot_core::{Error, LatLon, Result, Shipment};
 use std::path::{Path, PathBuf};
 
@@ -150,6 +151,11 @@ pub enum CommunityCmd {
         #[arg(long)]
         unblock: Option<String>,
     },
+    /// Ключ своєї групи для наскрізного шифрування
+    Group {
+        #[command(subcommand)]
+        cmd: GroupCmd,
+    },
     /// Записати пакет для обміну файлом (флешка, Bluetooth, месенджер)
     Export {
         #[arg(long)]
@@ -160,6 +166,9 @@ pub enum CommunityCmd {
         /// Не пересилати чужі записи, лише свої
         #[arg(long)]
         no_forward: bool,
+        /// Не запечатувати записи групи ключем групи (лише для водія, у якого ще немає ключа)
+        #[arg(long)]
+        no_encrypt: bool,
     },
     /// Прийняти пакет із файлу
     Import {
@@ -191,6 +200,36 @@ pub enum CommunityCmd {
         /// Пароль групи (або змінна OT_COMMUNITY_TOKEN); без нього програма створить випадковий і покаже його
         #[arg(long)]
         token: Option<String>,
+        /// Приймати записи «своя група» лише запечатаними ключем групи (сервер їх не читає)
+        #[arg(long)]
+        sealed_only: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum GroupCmd {
+    /// Створити ключ нової групи (код передати водіям лише особисто)
+    New {
+        /// Назва групи, лише на цьому пристрої
+        #[arg(long, default_value = "колона")]
+        name: String,
+    },
+    /// Приєднатися до групи за кодом otg1-… (без коду — прочитати його з клавіатури, щоб не лишився в історії команд)
+    Join {
+        code: Option<String>,
+        #[arg(long, default_value = "група")]
+        name: String,
+    },
+    /// Ключі груп на цьому пристрої
+    List,
+    /// Показати код активного ключа, щоб додати нового водія
+    Code,
+    /// Новий ключ після виходу учасника: новий код — лише тим, хто лишився
+    Rotate,
+    /// Прибрати ключ (записи, запечатані ним, більше не прочитаються)
+    Forget {
+        /// Перші щонайменше 4 символи ідентифікатора ключа
+        id: String,
     },
 }
 
@@ -253,6 +292,88 @@ fn open(dir: &Path) -> Result<(Identity, Store)> {
     let mut store = Store::load(dir)?;
     store.prune(now_unix());
     Ok((id, store))
+}
+
+fn ring(dir: &Path) -> Result<KeyRing> {
+    let mut r = KeyRing::load(dir)?;
+    if r.drop_retired(MAX_SEALED_TTL_S, now_unix()) > 0 {
+        r.save(dir)?;
+    }
+    Ok(r)
+}
+
+fn print_code(code: &str) {
+    println!("Код ключа групи (передайте лише особисто: QR, папірець, особисте повідомлення; не в загальний чат):");
+    println!("  {code}");
+    println!(
+        "Хто має цей код, читає всі записи групи. Якщо код потрапив до чужих — `group rotate`."
+    );
+}
+
+fn run_group(cmd: GroupCmd, dir: &Path, now: i64) -> Result<()> {
+    let mut r = ring(dir)?;
+    match cmd {
+        GroupCmd::New { name } => {
+            let k = r.create(&name, now)?.clone();
+            r.save(dir)?;
+            println!("Нова група «{}», ключ {}.", k.name, k.id);
+            print_code(&k.code()?);
+        }
+        GroupCmd::Join { code, name } => {
+            let code = match code {
+                Some(c) => c,
+                None => {
+                    println!("Введіть код otg1-… і натисніть Enter:");
+                    let mut s = String::new();
+                    std::io::stdin().read_line(&mut s)?;
+                    s
+                }
+            };
+            let k = r.add(decode_code(&code)?, &name, now).clone();
+            r.save(dir)?;
+            println!(
+                "Приєднано до групи «{}», ключ {}. Записи групи тепер запечатуються ним.",
+                k.name, k.id
+            );
+        }
+        GroupCmd::List => {
+            if r.keys.is_empty() {
+                println!("Ключів групи немає. Записи групи йдуть відкритим текстом: `group new` або `group join`.");
+            }
+            for k in &r.keys {
+                println!(
+                    "  {} «{}» — {}",
+                    k.id,
+                    k.name,
+                    match k.retired_at {
+                        None => "активний: ним запечатуються нові записи".to_string(),
+                        Some(t) => format!("замінений {}, лише читає старі записи", ago(now, t)),
+                    }
+                );
+            }
+        }
+        GroupCmd::Code => {
+            let k = r
+                .active()
+                .ok_or_else(|| Error::invalid("немає ключа групи: `group new` або `group join`"))?;
+            print_code(&k.code()?);
+        }
+        GroupCmd::Rotate => {
+            let k = r.rotate(now)?.clone();
+            r.save(dir)?;
+            println!(
+                "Новий ключ {} для «{}». Старий ще читає вже отримане.",
+                k.id, k.name
+            );
+            print_code(&k.code()?);
+        }
+        GroupCmd::Forget { id } => {
+            let k = r.forget(&id)?;
+            r.save(dir)?;
+            println!("Ключ {} «{}» прибрано з цього пристрою.", k.id, k.name);
+        }
+    }
+    Ok(())
 }
 
 fn vis(s: Option<&str>) -> Result<Option<Visibility>> {
@@ -722,27 +843,33 @@ pub fn run(cmd: CommunityCmd, dir: &Path) -> Result<()> {
             }
             println!("Заблокованих: {}", store.trust.blocked.len());
         }
+        CommunityCmd::Group { cmd } => run_group(cmd, dir, now)?,
         CommunityCmd::Export {
             out,
             channel,
             no_forward,
+            no_encrypt,
         } => {
             let (id, store) = open(dir)?;
             let ch = Visibility::parse(&channel)?;
             if ch == Visibility::Private {
                 return Err(Error::invalid("приватні записи не експортуються"));
             }
-            let b = store.export(&id.author(), ch, !no_forward, now);
+            let r = ring(dir)?;
+            let use_ring = (!no_encrypt).then_some(&r);
+            let (b, sealed) = outgoing(&store, &id.author(), ch, !no_forward, use_ring, now)?;
             b.write(&out)?;
             println!(
-                "Пакет {}: позначок {}, голосів {}, коментарів {}, рацій {} (канал: {})",
+                "Пакет {}: позначок {}, голосів {}, коментарів {}, рацій {} відкрито, запечатано ключем групи {} (канал: {})",
                 out.display(),
                 b.reports.len(),
                 b.votes.len(),
                 b.comments.len(),
                 b.radio.len(),
+                sealed,
                 ch.label_uk()
             );
+            warn_plain_group(&b, ch, &r);
             let waiting = store.outbox.values().filter(|t| **t > now).count();
             if waiting > 0 {
                 println!("Ще {waiting} моїх записів чекають на затримку приватності й підуть наступного разу.");
@@ -751,7 +878,8 @@ pub fn run(cmd: CommunityCmd, dir: &Path) -> Result<()> {
         CommunityCmd::Import { file, channel } => {
             let (_, mut store) = open(dir)?;
             let b = Bundle::read(&file)?;
-            let st = store.import(&b, Visibility::parse(&channel)?, now);
+            let r = ring(dir)?;
+            let (st, os) = incoming(&mut store, b, Visibility::parse(&channel)?, Some(&r), now);
             store.save(dir)?;
             println!(
                 "Прийнято {}, уже були {}, відхилено {}",
@@ -759,6 +887,7 @@ pub fn run(cmd: CommunityCmd, dir: &Path) -> Result<()> {
                 st.duplicate,
                 st.rejected.len()
             );
+            print_open_stats(&os);
             for r in st.rejected.iter().take(10) {
                 println!("  ✗ {r}");
             }
@@ -775,21 +904,35 @@ pub fn run(cmd: CommunityCmd, dir: &Path) -> Result<()> {
                 token: token(t),
                 audience: Visibility::parse(&channel)?,
             };
-            let s = sync_http(&mut store, &id.author(), &target, !no_forward, now)?;
+            let r = ring(dir)?;
+            let s = sync_http(
+                &mut store,
+                &id.author(),
+                &target,
+                !no_forward,
+                Some(&r),
+                now,
+            )?;
             store.save(dir)?;
             println!(
-                "Відправлено {} (сервер прийняв {}), отримано нових {}, відхилено {}",
+                "Відправлено {} (з них запечатано ключем групи {}; сервер прийняв {}), отримано нових {}, відхилено {}",
                 s.sent,
+                s.sealed_sent,
                 s.accepted_by_server,
                 s.received,
                 s.rejected_locally.len()
             );
+            print_open_stats(&s.opened);
+            if target.audience == Visibility::Group && r.active().is_none() {
+                println!("Увага: ключа групи немає, тож власник сервера бачить записи групи. `oversize community group new` або `group join`.");
+            }
         }
         CommunityCmd::Serve {
             listen,
             state,
             channel,
             token: t,
+            sealed_only,
         } => {
             let accept = Visibility::parse(&channel)?;
             let mut tok = token(t);
@@ -806,6 +949,7 @@ pub fn run(cmd: CommunityCmd, dir: &Path) -> Result<()> {
                 state_file: state.unwrap_or_else(|| dir.join("relay.json")),
                 accept,
                 token: tok,
+                sealed_only,
             };
             println!(
                 "Сервер ({}) слухає {listen}; стан — {}. IP-адреси не записуються. Ctrl+C — зупинити.",
@@ -825,6 +969,51 @@ pub fn run(cmd: CommunityCmd, dir: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn print_open_stats(os: &ot_community::group::OpenStats) {
+    if os.opened > 0 {
+        println!("Розшифровано записів групи: {}", os.opened);
+    }
+    if os.unknown_key > 0 {
+        println!(
+            "Не прочитано {} записів іншої групи чи ключа, якого тут немає (попросіть новий код у своїй групі).",
+            os.unknown_key
+        );
+    }
+    if !os.failed.is_empty() {
+        println!(
+            "Відкинуто пошкоджених чи підроблених конвертів: {}",
+            os.failed.len()
+        );
+    }
+}
+
+fn warn_plain_group(b: &Bundle, ch: Visibility, r: &KeyRing) {
+    let open_group = b
+        .reports
+        .iter()
+        .filter(|x| x.body.visibility == Visibility::Group)
+        .count()
+        + b.votes
+            .iter()
+            .filter(|x| x.body.visibility == Visibility::Group)
+            .count()
+        + b.comments
+            .iter()
+            .filter(|x| x.body.visibility == Visibility::Group)
+            .count()
+        + b.radio
+            .iter()
+            .filter(|x| x.body.visibility == Visibility::Group)
+            .count();
+    if ch == Visibility::Group && open_group > 0 {
+        if r.active().is_none() {
+            println!("Увага: {open_group} записів групи у файлі не зашифровані (ключа групи немає). `oversize community group new` або `group join`.");
+        } else {
+            println!("Увага: {open_group} записів групи у файлі не зашифровані (--no-encrypt).");
+        }
+    }
 }
 
 /// Адреса цього комп'ютера в локальній мережі (точка доступу колони). Пакети не надсилаються:

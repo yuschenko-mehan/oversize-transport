@@ -5,6 +5,7 @@ mod demo;
 mod maps;
 mod multimodal;
 mod util;
+mod view;
 
 use clap::{Parser, Subcommand};
 use ot_core::{LatLon, Result};
@@ -389,6 +390,37 @@ enum Cmd {
         #[arg(long)]
         show: Option<String>,
     },
+    /// Офлайн-карта: маршрут, дороги, небезпечні зони, позначки водіїв в одному HTML-файлі без інтернету
+    View {
+        /// Маршрут (GeoJSON з `oversize route --out`)
+        #[arg(long)]
+        route: Option<PathBuf>,
+        /// Дороги (roads.geojson з `maps import` чи демо)
+        #[arg(long)]
+        roads: Option<PathBuf>,
+        /// Небезпечні зони (GeoJSON)
+        #[arg(long)]
+        hazards: Option<PathBuf>,
+        /// Перешкоди поза дорогою (terrain.geojson з `maps import`)
+        #[arg(long)]
+        terrain: Option<PathBuf>,
+        /// Орієнтири (landmarks.geojson з `maps import`)
+        #[arg(long)]
+        landmarks: Option<PathBuf>,
+        /// Показати позначки водіїв зі сховища спільноти
+        #[arg(long)]
+        community: bool,
+        /// Тека сховища спільноти (за замовчуванням як у `oversize community`)
+        #[arg(long)]
+        community_dir: Option<PathBuf>,
+        /// Запас навколо маршруту, км (дороги далі відкидаються); 0 — не обрізати
+        #[arg(long, default_value_t = 5.0)]
+        margin_km: f64,
+        #[arg(long, default_value = "Маршрут негабариту")]
+        title: String,
+        #[arg(long, default_value = "out/karta.html")]
+        out: PathBuf,
+    },
     /// Записати синтетичні дані датчиків (хмара точок і кадр камери)
     Sample {
         #[arg(long, default_value = "out/sample")]
@@ -580,6 +612,43 @@ fn run(cli: Cli) -> Result<()> {
         .map(|_| ()),
         Cmd::Rules { show } => util::cmd_rules(show.as_deref()),
         Cmd::Sample { out } => util::cmd_sample(&out),
+        Cmd::View {
+            route,
+            roads,
+            hazards,
+            terrain,
+            landmarks,
+            community,
+            community_dir,
+            margin_km,
+            title,
+            out,
+        } => {
+            let cdir = community.then(|| community_dir.unwrap_or_else(community::default_dir));
+            let src = view::Sources {
+                route: route.as_deref(),
+                roads: roads.as_deref(),
+                hazards: hazards.as_deref(),
+                terrain: terrain.as_deref(),
+                landmarks: landmarks.as_deref(),
+                community: cdir.as_deref(),
+                ..Default::default()
+            };
+            let layers = view::layers(&src, ot_community::now_unix())?;
+            let o = ot_documents::viewer::ViewerOptions {
+                title,
+                notices: view::community_notice(&src),
+                margin_km: (margin_km > 0.0).then_some(margin_km),
+            };
+            let st = view::write(&out, &layers, &o)?;
+            println!(
+                "Карта: {} (об'єктів {}, відкинуто далеко від маршруту {}). Відкривається в браузері без інтернету.",
+                out.display(),
+                st.features,
+                st.clipped
+            );
+            Ok(())
+        }
     }
 }
 

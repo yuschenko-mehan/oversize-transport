@@ -3,25 +3,29 @@
 //! * Сервер групи (`Group`) приймає записи «група» й «усім», публічний (`Public`) — лише «усім»; лише з підписом.
 //! * Перевіряє підписи, терміни, частоту від одного автора — так само, як клієнт.
 //! * Не зберігає IP-адрес і не веде журналу запитів; записи видаляються, щойно минув термін дії.
-//! * Записи групи бачить той, хто тримає сервер, тому сервер групи має тримати сама група.
-//!   Наскрізне шифрування для групи — наступний крок.
+//! * Записи групи, запечатані ключем групи ([`crate::group`]), сервер зберігає й роздає, не маючи змоги
+//!   їх прочитати: бачить лише ідентифікатор ключа, день видалення й шифротекст однакової довжини.
+//!   З `sealed_only` сервер групи відкритих записів «своя група» не приймає взагалі.
 //! * Може працювати без інтернету: на ноутбуці в колоні, телефони підключаються через точку доступу.
 //!
 //! API: `GET /v1/health`, `POST /v1/items` (тіло — пакет), `GET /v1/items?since=N` → `{next_cursor, bundle}`.
 //! Якщо задано пароль, він потрібен для всіх запитів: `Authorization: Bearer <пароль>`.
 
+use crate::group::Sealed;
 use crate::report::Visibility;
 use crate::store::{ItemKind, ItemSet};
 use crate::sync::{Bundle, PullResponse, PushResult};
 use ot_core::{Error, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
 pub const MAX_BODY_BYTES: u64 = 8 * 1024 * 1024;
 /// Найбільше записів в одній відповіді.
 pub const MAX_PULL_ITEMS: usize = 5_000;
+/// Найбільше запечатаних записів одного ключа групи на сервері.
+pub const MAX_SEALED_PER_GROUP: usize = 20_000;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LogEntry {
@@ -34,12 +38,21 @@ pub struct LogEntry {
 #[serde(default)]
 pub struct Relay {
     pub items: ItemSet,
+    /// Запечатані записи груп: ідентифікатор → конверт.
+    pub sealed: BTreeMap<String, Sealed>,
     pub log: Vec<LogEntry>,
     pub next_seq: u64,
 }
 
 impl Relay {
-    pub fn ingest(&mut self, b: &Bundle, accept: Visibility, now: i64) -> PushResult {
+    /// Приймає пакет. `sealed_only` — сервер групи, який не бере відкритих записів «своя група».
+    pub fn ingest(
+        &mut self,
+        b: &Bundle,
+        accept: Visibility,
+        sealed_only: bool,
+        now: i64,
+    ) -> PushResult {
         self.prune(now);
         if b.check_protocol().is_err() {
             return PushResult {
@@ -47,7 +60,35 @@ impl Relay {
                 ..PushResult::default()
             };
         }
-        let st = self.items.admit(b, now, accept, &BTreeSet::new());
+        let mut plain = b.clone();
+        plain.sealed.clear();
+        let mut refused = 0;
+        if sealed_only {
+            let open_group = |v: Visibility| v == Visibility::Group;
+            let before = plain.len();
+            plain.reports.retain(|r| !open_group(r.body.visibility));
+            plain.votes.retain(|v| !open_group(v.body.visibility));
+            plain.radio.retain(|p| !open_group(p.body.visibility));
+            plain.comments.retain(|c| !open_group(c.body.visibility));
+            refused = before - plain.len();
+        }
+        let mut st = self.items.admit(&plain, now, accept, &BTreeSet::new());
+        for s in &b.sealed {
+            let id = s.id();
+            if accept != Visibility::Group || s.check_shape(now).is_err() {
+                refused += 1;
+            } else if self.sealed.contains_key(&id) {
+                st.duplicate += 1;
+            } else if self.sealed.values().filter(|x| x.group == s.group).count()
+                >= MAX_SEALED_PER_GROUP
+            {
+                refused += 1;
+            } else {
+                self.sealed.insert(id.clone(), s.clone());
+                st.added += 1;
+                st.added_keys.push((ItemKind::Sealed, id));
+            }
+        }
         for (kind, key) in st.added_keys {
             if kind == ItemKind::Radio {
                 // новий профіль автора замінює старий і в журналі
@@ -64,7 +105,7 @@ impl Relay {
         PushResult {
             added: st.added,
             duplicate: st.duplicate,
-            rejected: st.rejected.len(),
+            rejected: st.rejected.len() + refused,
         }
     }
 
@@ -97,6 +138,11 @@ impl Relay {
                         b.comments.push(c.clone());
                     }
                 }
+                ItemKind::Sealed => {
+                    if let Some(s) = self.sealed.get(&e.key).filter(|s| s.expires_at > now) {
+                        b.sealed.push(s.clone());
+                    }
+                }
             }
         }
         PullResponse {
@@ -107,12 +153,15 @@ impl Relay {
 
     pub fn prune(&mut self, now: i64) {
         self.items.prune(now);
+        self.sealed.retain(|_, s| s.expires_at > now);
         let items = &self.items;
+        let sealed = &self.sealed;
         self.log.retain(|e| match e.kind {
             ItemKind::Report => items.reports.contains_key(&e.key),
             ItemKind::Vote => items.votes.contains_key(&e.key),
             ItemKind::Radio => items.radio.contains_key(&e.key),
             ItemKind::Comment => items.comments.contains_key(&e.key),
+            ItemKind::Sealed => sealed.contains_key(&e.key),
         });
     }
 
@@ -141,6 +190,8 @@ pub struct ServeConfig {
     /// `Group` для сервера групи, `Public` для публічного ретранслятора.
     pub accept: Visibility,
     pub token: Option<String>,
+    /// Не приймати відкритих записів «своя група» — лише запечатані ключем групи.
+    pub sealed_only: bool,
 }
 
 /// Порівняння пароля без витоку часу.
@@ -196,7 +247,7 @@ pub fn handle(
     match method {
         "POST" => match serde_json::from_slice::<Bundle>(body) {
             Ok(b) => {
-                let r = relay.ingest(&b, cfg.accept, now);
+                let r = relay.ingest(&b, cfg.accept, cfg.sealed_only, now);
                 (200, serde_json::to_value(r).unwrap_or_default())
             }
             Err(_) => (400, serde_json::json!({"error": "очікую пакет JSON"})),
@@ -294,6 +345,7 @@ mod tests {
             state_file: std::env::temp_dir().join("unused.json"),
             accept,
             token: token.map(String::from),
+            sealed_only: false,
         }
     }
 
@@ -381,7 +433,7 @@ mod tests {
         .unwrap();
         let b = sa.export(&a.author(), Visibility::Group, true, now + 7200);
         let mut relay = Relay::default();
-        let r = relay.ingest(&b, Visibility::Public, now + 7200);
+        let r = relay.ingest(&b, Visibility::Public, false, now + 7200);
         assert_eq!((r.added, r.rejected), (0, 1));
     }
 
@@ -399,6 +451,7 @@ mod tests {
             state_file: state.clone(),
             accept: Visibility::Group,
             token: Some("kolona-2026-secret".into()),
+            sealed_only: false,
         };
         std::thread::spawn(move || serve(&c));
         std::thread::sleep(std::time::Duration::from_millis(300));
@@ -416,11 +469,11 @@ mod tests {
             token: Some("kolona-2026-secret".into()),
             audience: Visibility::Group,
         };
-        let s1 = sync_http(&mut sa, &a.author(), &t, true, now).unwrap();
+        let s1 = sync_http(&mut sa, &a.author(), &t, true, None, now).unwrap();
         assert_eq!(s1.sent, 1);
         assert_eq!(s1.accepted_by_server, 1, "{s1:?}");
         let mut sb = Store::default();
-        let s2 = sync_http(&mut sb, &b.author(), &t, true, now).unwrap();
+        let s2 = sync_http(&mut sb, &b.author(), &t, true, None, now).unwrap();
         assert_eq!(s2.received, 1, "{:?}", s2.rejected_locally);
         assert_eq!(
             sb.scored(&b.author(), now)[0].report.body.kind,
@@ -430,7 +483,167 @@ mod tests {
             token: Some("ні".into()),
             ..t
         };
-        assert!(sync_http(&mut sb, &b.author(), &bad, true, now).is_err());
+        assert!(sync_http(&mut sb, &b.author(), &bad, true, None, now).is_err());
+        let _ = std::fs::remove_file(state);
+    }
+
+    fn group_ring() -> crate::group::KeyRing {
+        let mut r = crate::group::KeyRing::default();
+        r.add([9; 32], "колона", 0);
+        r
+    }
+
+    #[test]
+    fn sealed_items_stored_without_reading() {
+        let a = Identity::from_secret_bytes([1; 32]);
+        let now = 1_700_000_000;
+        let mut sa = Store::default();
+        sa.add_own_report(
+            &draft(ReportKind::Flooding, Visibility::Group, 50.1),
+            &a,
+            now,
+        )
+        .unwrap();
+        let ring = group_ring();
+        let (b, n) = crate::sync::outgoing(
+            &sa,
+            &a.author(),
+            Visibility::Group,
+            true,
+            Some(&ring),
+            now + 7200,
+        )
+        .unwrap();
+        assert_eq!((n, b.reports.len(), b.sealed.len()), (1, 0, 1));
+
+        // публічний ретранслятор запечатаного не бере
+        let mut public = Relay::default();
+        assert_eq!(
+            public
+                .ingest(&b, Visibility::Public, false, now + 7200)
+                .rejected,
+            1
+        );
+
+        let mut relay = Relay::default();
+        let r = relay.ingest(&b, Visibility::Group, true, now + 7200);
+        assert_eq!((r.added, r.rejected), (1, 0));
+        assert_eq!(
+            relay
+                .ingest(&b, Visibility::Group, true, now + 7200)
+                .duplicate,
+            1
+        );
+        let state = serde_json::to_string(&relay).unwrap();
+        assert!(!state.contains(&a.author()) && !state.contains("flooding"));
+
+        let pr = relay.since(0, now + 7200);
+        assert_eq!(pr.bundle.sealed.len(), 1);
+        let mut sb = Store::default();
+        let (ms, os) = crate::sync::incoming(
+            &mut sb,
+            pr.bundle,
+            Visibility::Group,
+            Some(&ring),
+            now + 7200,
+        );
+        assert_eq!((os.opened, ms.added), (1, 1), "{:?}", ms.rejected);
+        // запис зникає із сервера після дня видалення на конверті
+        relay.prune(now + 30 * 86_400);
+        assert!(relay.sealed.is_empty() && relay.log.is_empty());
+    }
+
+    #[test]
+    fn sealed_only_server_refuses_open_group_items() {
+        let a = Identity::from_secret_bytes([1; 32]);
+        let now = 1_700_000_000;
+        let mut sa = Store::default();
+        sa.policy.public_consent = true;
+        sa.policy.jitter = false;
+        sa.add_own_report(
+            &draft(ReportKind::Flooding, Visibility::Group, 50.1),
+            &a,
+            now,
+        )
+        .unwrap();
+        sa.add_own_report(
+            &draft(ReportKind::RoadWorks, Visibility::Public, 50.2),
+            &a,
+            now,
+        )
+        .unwrap();
+        let b = sa.export(&a.author(), Visibility::Group, true, now + 4 * 3600);
+        assert_eq!(b.reports.len(), 2);
+        let mut relay = Relay::default();
+        let r = relay.ingest(&b, Visibility::Group, true, now + 4 * 3600);
+        assert_eq!((r.added, r.rejected), (1, 1));
+        assert_eq!(
+            relay.items.reports.values().next().unwrap().body.visibility,
+            Visibility::Public
+        );
+    }
+
+    #[test]
+    fn real_http_roundtrip_end_to_end_encrypted() {
+        use crate::sync::{sync_http, SyncTarget};
+        let port = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap().port()
+        };
+        let state = std::env::temp_dir().join(format!(
+            "otc-relay-e2e-{}.json",
+            crate::identity::random_u64()
+        ));
+        let c = ServeConfig {
+            listen: format!("127.0.0.1:{port}"),
+            state_file: state.clone(),
+            accept: Visibility::Group,
+            token: Some("kolona-2026-secret".into()),
+            sealed_only: true,
+        };
+        std::thread::spawn(move || serve(&c));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+
+        let a = Identity::from_secret_bytes([1; 32]);
+        let b = Identity::from_secret_bytes([2; 32]);
+        let now = crate::now_unix();
+        let mut sa = Store::default();
+        sa.policy.jitter = false;
+        let mut nd = draft(ReportKind::OverheadNet, Visibility::Group, 50.1);
+        nd.measures = vec![crate::kinds::Measure::HeightCm(430)];
+        sa.add_own_report(&nd, &a, now - 4 * 3600).unwrap();
+        let t = SyncTarget {
+            url: format!("http://127.0.0.1:{port}"),
+            token: Some("kolona-2026-secret".into()),
+            audience: Visibility::Group,
+        };
+        // без ключа групи сервер sealed_only відкритого запису не бере
+        let s0 = sync_http(&mut sa, &a.author(), &t, true, None, now).unwrap();
+        assert_eq!((s0.sent, s0.accepted_by_server), (1, 0));
+
+        let ring = group_ring();
+        let s1 = sync_http(&mut sa, &a.author(), &t, true, Some(&ring), now).unwrap();
+        assert_eq!((s1.sealed_sent, s1.accepted_by_server), (1, 1), "{s1:?}");
+        let on_disk = std::fs::read_to_string(&state).unwrap();
+        assert!(!on_disk.contains(&a.author()) && !on_disk.contains("overhead_net"));
+
+        // учасник без ключа отримує лише шифротекст
+        let mut outsider = Store::default();
+        let so = sync_http(&mut outsider, &b.author(), &t, true, None, now).unwrap();
+        assert_eq!((so.received, so.opened.unknown_key), (0, 1));
+
+        let mut sb = Store::default();
+        let s2 = sync_http(&mut sb, &b.author(), &t, true, Some(&ring), now).unwrap();
+        assert_eq!(
+            (s2.received, s2.opened.opened),
+            (1, 1),
+            "{:?}",
+            s2.rejected_locally
+        );
+        assert_eq!(
+            sb.scored(&b.author(), now)[0].report.body.kind,
+            ReportKind::OverheadNet
+        );
         let _ = std::fs::remove_file(state);
     }
 }

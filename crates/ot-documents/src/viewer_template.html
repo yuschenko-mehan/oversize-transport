@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>__TITLE__</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f4f4f0; --fg:#1d1d1b; --panel:rgba(255,255,255,.94); --muted:#666; --line:#ccc; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#16181a; --fg:#e8e8e4; --panel:rgba(30,32,34,.94); --muted:#aaa; --line:#444; } }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:14px/1.35 system-ui, sans-serif; overflow:hidden; }
+  #map { position:absolute; inset:0; touch-action:none; cursor:grab; }
+  #map.drag { cursor:grabbing; }
+  .panel { position:absolute; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 10px; box-shadow:0 1px 4px rgba(0,0,0,.2); }
+  #top { top:8px; left:8px; max-width:min(420px, calc(100% - 80px)); }
+  #top h1 { font-size:15px; margin:0 0 6px; }
+  #layers label { display:block; white-space:nowrap; }
+  #notices { bottom:8px; right:8px; max-width:min(460px, calc(100% - 24px)); font-size:12px; }
+  #notices p { margin:0 0 4px; }
+  #notices .attr { color:var(--muted); }
+  #info { top:8px; right:8px; max-width:min(360px, calc(100% - 24px)); display:none; max-height:60%; overflow:auto; }
+  #info table { border-collapse:collapse; }
+  #info td { padding:1px 6px 1px 0; vertical-align:top; }
+  #info td:first-child { color:var(--muted); }
+  #zoom { right:8px; top:50%; transform:translateY(-50%); padding:4px; display:flex; flex-direction:column; gap:4px; }
+  button { font:inherit; min-width:36px; min-height:36px; border-radius:6px; border:1px solid var(--line); background:var(--panel); color:var(--fg); }
+  #scale { position:absolute; left:10px; bottom:10px; font-size:12px; }
+  #scale div { height:6px; border:2px solid var(--fg); border-top:none; }
+  .sw { display:inline-block; width:14px; height:10px; margin-right:4px; vertical-align:middle; border-radius:2px; }
+  #hide { float:right; min-height:24px; min-width:24px; padding:0 6px; }
+</style>
+</head>
+<body>
+<canvas id="map"></canvas>
+<div id="top" class="panel">
+  <h1>__TITLE__</h1>
+  <div id="layers"></div>
+</div>
+<div id="info" class="panel"></div>
+<div id="zoom" class="panel">
+  <button id="zin" title="Наблизити">+</button>
+  <button id="zout" title="Віддалити">−</button>
+  <button id="fit" title="Показати весь маршрут">⤢</button>
+</div>
+<div id="scale"><span></span><div></div></div>
+<div id="notices" class="panel"><button id="hide" title="Згорнути">×</button><div id="ntext"></div></div>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+"use strict";
+const DATA = JSON.parse(document.getElementById("data").textContent);
+const cv = document.getElementById("map"), ctx = cv.getContext("2d");
+const dark = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches;
+const C = {
+  road: dark ? "#8a8a84" : "#9a9a94", major: dark ? "#d9b45a" : "#c8962e", motorway: dark ? "#e07b54" : "#d0612f",
+  route: "#1e6fd9", access: "#1e6fd9", mine: "#d32f2f", hazard: "#7a5a2a", forest: "#2e7d32",
+  terrain: "#6d4c41", point: "#ef6c00", landmark: dark ? "#bbb" : "#555", community: "#8e24aa", stop: "#d32f2f",
+  text: dark ? "#eee" : "#222", halo: dark ? "#111" : "#fff"
+};
+const ORDER = ["hazards", "terrain", "roads", "landmarks", "route", "community"];
+const LABEL = { hazards:"Небезпечні зони", terrain:"Перешкоди поза дорогою", roads:"Дороги", landmarks:"Орієнтири", route:"Маршрут", community:"Позначки водіїв" };
+const SWATCH = { hazards:C.mine, terrain:C.terrain, roads:C.major, landmarks:C.landmark, route:C.route, community:C.community };
+const layers = DATA.layers.slice().sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
+const visible = {};
+
+// --- проєкція: рівнопроміжна з поправкою на широту, метри від центру ---
+let lat0 = 50, lon0 = 30;
+const R = 6371008.8;
+function bboxOf(kinds) {
+  let b = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const l of layers) if (!kinds || kinds.includes(l.kind)) for (const f of l.features) eachCoord(f.geometry.coordinates, (x, y) => {
+    if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y;
+  });
+  return isFinite(b[0]) ? b : null;
+}
+function eachCoord(c, fn) {
+  if (typeof c[0] === "number") { fn(c[0], c[1]); return; }
+  for (const x of c) eachCoord(x, fn);
+}
+const all = bboxOf(null);
+if (all) { lat0 = (all[1] + all[3]) / 2; lon0 = (all[0] + all[2]) / 2; }
+const kx = R * Math.PI / 180 * Math.cos(lat0 * Math.PI / 180), ky = R * Math.PI / 180;
+function proj(x, y) { return [(x - lon0) * kx, (y - lat0) * ky]; }
+// перераховуємо координати один раз
+for (const l of layers) for (const f of l.features) {
+  f._p = mapCoords(f.geometry.coordinates);
+}
+function mapCoords(c) { return typeof c[0] === "number" ? proj(c[0], c[1]) : c.map(mapCoords); }
+
+// --- вигляд ---
+let scale = 0.05, cx = 0, cy = 0, W = 0, H = 0, dpr = 1;
+function toScreen(p) { return [W / 2 + (p[0] - cx) * scale, H / 2 - (p[1] - cy) * scale]; }
+function toWorld(sx, sy) { return [cx + (sx - W / 2) / scale, cy - (sy - H / 2) / scale]; }
+function fit(kinds) {
+  const b = bboxOf(kinds) || all; if (!b) return;
+  const p1 = proj(b[0], b[1]), p2 = proj(b[2], b[3]);
+  cx = (p1[0] + p2[0]) / 2; cy = (p1[1] + p2[1]) / 2;
+  const w = Math.max(p2[0] - p1[0], 200), h = Math.max(p2[1] - p1[1], 200);
+  scale = Math.min(W / w, H / h) * 0.85;
+  draw();
+}
+function resize() {
+  dpr = window.devicePixelRatio || 1; W = innerWidth; H = innerHeight;
+  cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + "px"; cv.style.height = H + "px";
+  draw();
+}
+
+// --- стилі ---
+function roadStyle(p) {
+  const h = p.highway || "";
+  if (/^(motorway|trunk)/.test(h)) return [C.motorway, 3];
+  if (/^(primary|secondary)/.test(h)) return [C.major, 2.2];
+  if (/^(rail|railway)/.test(h) || p.railway) return [C.landmark, 1];
+  return [C.road, 1.2];
+}
+function isAccess(p) { return typeof p.name === "string" && p.name.indexOf("під'їзд") === 0; }
+
+function path(rings, close) {
+  ctx.beginPath();
+  for (const r of rings) {
+    r.forEach((pt, i) => { const s = toScreen(pt); i ? ctx.lineTo(s[0], s[1]) : ctx.moveTo(s[0], s[1]); });
+    if (close) ctx.closePath();
+  }
+}
+function linesOf(g, p) {
+  switch (g.type) {
+    case "LineString": return [p];
+    case "MultiLineString": case "Polygon": return p;
+    case "MultiPolygon": return p.flat();
+    default: return [];
+  }
+}
+function drawFeature(kind, f) {
+  const g = f.geometry, p = f.properties || {};
+  if (g.type === "Point" || g.type === "MultiPoint") {
+    const pts = g.type === "Point" ? [f._p] : f._p;
+    for (const pt of pts) drawPoint(kind, p, toScreen(pt));
+    return;
+  }
+  const poly = g.type === "Polygon" || g.type === "MultiPolygon";
+  path(linesOf(g, f._p), poly);
+  if (kind === "hazards") {
+    const c = p._explosive ? C.mine : (/forest|ліс/.test(p.kind || "") ? C.forest : C.hazard);
+    ctx.fillStyle = c + (p._explosive ? "55" : "33"); ctx.fill("evenodd");
+    ctx.strokeStyle = c; ctx.lineWidth = p._explosive ? 2.5 : 1.2; ctx.setLineDash(p._explosive ? [] : [5, 4]); ctx.stroke(); ctx.setLineDash([]);
+    return;
+  }
+  if (kind === "terrain") {
+    if (poly) { ctx.fillStyle = C.terrain + "22"; ctx.fill("evenodd"); }
+    ctx.strokeStyle = C.terrain; ctx.lineWidth = 1.2; ctx.setLineDash([2, 3]); ctx.stroke(); ctx.setLineDash([]);
+    return;
+  }
+  if (kind === "route") {
+    if (isAccess(p)) { ctx.strokeStyle = C.access; ctx.lineWidth = 3; ctx.setLineDash([8, 6]); ctx.stroke(); ctx.setLineDash([]); return; }
+    ctx.strokeStyle = C.halo; ctx.lineWidth = 8; ctx.stroke();
+    ctx.strokeStyle = C.route; ctx.lineWidth = 5; ctx.stroke();
+    return;
+  }
+  const [c, w] = roadStyle(p);
+  if (poly) { ctx.fillStyle = c + "22"; ctx.fill("evenodd"); }
+  ctx.strokeStyle = c; ctx.lineWidth = w; ctx.stroke();
+}
+function drawPoint(kind, p, s) {
+  ctx.lineWidth = 2; ctx.strokeStyle = C.halo;
+  if (kind === "community") {
+    if (p.precision_m && scale * p.precision_m > 6) {
+      ctx.beginPath(); ctx.arc(s[0], s[1], scale * p.precision_m, 0, 7); ctx.fillStyle = C.community + "1a"; ctx.fill();
+    }
+    ctx.beginPath(); ctx.moveTo(s[0], s[1] - 9); ctx.lineTo(s[0] + 8, s[1] + 6); ctx.lineTo(s[0] - 8, s[1] + 6); ctx.closePath();
+    ctx.fillStyle = p.stop ? C.stop : C.community; ctx.fill(); ctx.stroke();
+    return;
+  }
+  if (kind === "route") {
+    ctx.beginPath(); ctx.rect(s[0] - 6, s[1] - 6, 12, 12); ctx.fillStyle = C.point; ctx.fill(); ctx.stroke();
+    return;
+  }
+  if (kind === "landmarks" && scale < 0.02) return;
+  ctx.beginPath(); ctx.arc(s[0], s[1], kind === "landmarks" ? 3 : 5, 0, 7);
+  ctx.fillStyle = kind === "hazards" ? C.mine : C.landmark; ctx.fill(); ctx.stroke();
+}
+
+// --- кілометри вздовж маршруту ---
+let routeLine = null, routeKm = [];
+for (const l of layers) if (l.kind === "route") for (const f of l.features)
+  if (!routeLine && f.geometry.type === "LineString" && !isAccess(f.properties || {})) routeLine = f._p;
+if (routeLine) {
+  let d = 0; routeKm = [0];
+  for (let i = 1; i < routeLine.length; i++) { d += Math.hypot(routeLine[i][0] - routeLine[i-1][0], routeLine[i][1] - routeLine[i-1][1]); routeKm.push(d / 1000); }
+}
+function drawKm() {
+  if (!routeLine || !visible.route) return;
+  const total = routeKm[routeKm.length - 1];
+  const steps = [0.5, 1, 2, 5, 10, 20, 50, 100];
+  const step = steps.find(s => s * 1000 * scale >= 70) || 200;
+  ctx.font = "bold 12px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  let j = 1;
+  for (let km = 0; km <= total + 1e-9; km += step) {
+    while (j < routeKm.length - 1 && routeKm[j] < km) j++;
+    const a = routeLine[j - 1], b = routeLine[j] || a, k0 = routeKm[j - 1], k1 = routeKm[j] ?? k0;
+    const t = k1 > k0 ? (km - k0) / (k1 - k0) : 0;
+    const s = toScreen([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+    if (s[0] < -20 || s[1] < -20 || s[0] > W + 20 || s[1] > H + 20) continue;
+    const label = (step < 1 ? km.toFixed(1) : Math.round(km)) + " км";
+    ctx.beginPath(); ctx.arc(s[0], s[1], 3.5, 0, 7); ctx.fillStyle = C.halo; ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = C.halo; ctx.strokeText(label, s[0], s[1] - 12);
+    ctx.fillStyle = C.route; ctx.fillText(label, s[0], s[1] - 12);
+  }
+  const st = toScreen(routeLine[0]), en = toScreen(routeLine[routeLine.length - 1]);
+  for (const [pt, txt] of [[st, "Старт"], [en, "Фініш"]]) {
+    ctx.lineWidth = 3; ctx.strokeStyle = C.halo; ctx.strokeText(txt, pt[0], pt[1] + 14); ctx.fillStyle = C.text; ctx.fillText(txt, pt[0], pt[1] + 14);
+  }
+}
+
+function drawScale() {
+  const target = 120 / scale, mag = Math.pow(10, Math.floor(Math.log10(target)));
+  const n = [1, 2, 5, 10].find(v => v * mag >= target * 0.6) * mag;
+  const el = document.getElementById("scale");
+  el.querySelector("div").style.width = (n * scale) + "px";
+  el.querySelector("span").textContent = n >= 1000 ? (n / 1000) + " км" : n + " м";
+}
+
+let pending = false;
+function draw() {
+  if (pending) return; pending = true;
+  requestAnimationFrame(() => {
+    pending = false;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = dark ? "#16181a" : "#f4f4f0"; ctx.fillRect(0, 0, W, H);
+    ctx.lineJoin = "round"; ctx.lineCap = "round";
+    for (const l of layers) if (visible[l.kind]) {
+      for (const f of l.features) if (f.geometry.type !== "Point" && f.geometry.type !== "MultiPoint") drawFeature(l.kind, f);
+    }
+    drawKm();
+    for (const l of layers) if (visible[l.kind]) {
+      for (const f of l.features) if (f.geometry.type === "Point" || f.geometry.type === "MultiPoint") drawFeature(l.kind, f);
+    }
+    drawScale();
+  });
+}
+
+// --- шари й підписи ---
+const box = document.getElementById("layers");
+const kinds = [...new Set(layers.map(l => l.kind))];
+for (const k of kinds) {
+  const n = layers.filter(l => l.kind === k).reduce((s, l) => s + l.features.length, 0);
+  visible[k] = true;
+  const lab = document.createElement("label"), cb = document.createElement("input"), sw = document.createElement("span");
+  cb.type = "checkbox"; cb.checked = true; cb.onchange = () => { visible[k] = cb.checked; draw(); };
+  sw.className = "sw"; sw.style.background = SWATCH[k] || "#888";
+  lab.append(cb, " ", sw, document.createTextNode((LABEL[k] || k) + " (" + n + ")"));
+  box.append(lab);
+}
+const nt = document.getElementById("ntext");
+for (const s of DATA.notices) { const p = document.createElement("p"); p.textContent = s; nt.append(p); }
+for (const s of DATA.attribution) { const p = document.createElement("p"); p.className = "attr"; p.textContent = s; nt.append(p); }
+document.getElementById("hide").onclick = () => { nt.style.display = nt.style.display === "none" ? "" : "none"; };
+
+// --- відомості про об'єкт ---
+const NAMES = { name:"назва", kind:"вид", detail:"подробиці", road:"дорога", highway:"клас дороги", length_km:"довжина, км",
+  max_height_m:"висота проїзду, м", max_width_m:"ширина проїзду, м", max_weight_t:"обмеження маси, т", surface:"покриття",
+  status:"статус", note:"примітка", source:"джерело", source_date:"дата джерела", _label:"зона", height_m:"виміряна висота, м",
+  width_m:"виміряна ширина, м", mass_t:"обмеження маси, т", confidence:"впевненість", precision_m:"точність місця, м",
+  age:"коли позначено", visibility:"видимість", advice:"порада", conditions:"умови", length_m:"довжина, м" };
+const info = document.getElementById("info");
+function showInfo(kind, f) {
+  info.replaceChildren();
+  const h = document.createElement("b"); h.textContent = LABEL[kind] || kind; info.append(h);
+  const t = document.createElement("table");
+  for (const [k, v] of Object.entries(f.properties || {})) {
+    if (k === "_explosive" || k === "attribution" || v === null || v === "" || typeof v === "object") continue;
+    const tr = document.createElement("tr"), a = document.createElement("td"), b = document.createElement("td");
+    a.textContent = NAMES[k] || k;
+    b.textContent = typeof v === "number" ? (Math.round(v * 100) / 100).toString() : String(v);
+    tr.append(a, b); t.append(tr);
+  }
+  if (f.properties && f.properties._explosive) {
+    const tr = document.createElement("tr"), a = document.createElement("td");
+    a.colSpan = 2; a.textContent = "Виключено з маршруту. Не заїжджати."; a.style.color = C.mine; tr.append(a); t.append(tr);
+  }
+  const close = document.createElement("button"); close.textContent = "Закрити"; close.onclick = () => { info.style.display = "none"; };
+  info.append(t, close); info.style.display = "block";
+}
+function segDist(p, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy;
+  let t = l ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l : 0; t = Math.max(0, Math.min(1, t));
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+}
+function inRing(p, r) {
+  let c = false;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++)
+    if ((r[i][1] > p[1]) !== (r[j][1] > p[1]) && p[0] < (r[j][0] - r[i][0]) * (p[1] - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c;
+  return c;
+}
+function pick(sx, sy) {
+  const w = toWorld(sx, sy), tol = 12 / scale;
+  let best = null, bd = Infinity;
+  for (let li = layers.length - 1; li >= 0; li--) {
+    const l = layers[li]; if (!visible[l.kind]) continue;
+    for (const f of l.features) {
+      const g = f.geometry; let d = Infinity;
+      if (g.type === "Point") d = Math.hypot(f._p[0] - w[0], f._p[1] - w[1]) * 0.5;
+      else if (g.type === "MultiPoint") for (const p of f._p) d = Math.min(d, Math.hypot(p[0] - w[0], p[1] - w[1]) * 0.5);
+      else {
+        for (const line of linesOf(g, f._p)) for (let i = 1; i < line.length; i++) d = Math.min(d, segDist(w, line[i-1], line[i]));
+        if ((g.type === "Polygon" && inRing(w, f._p[0])) || (g.type === "MultiPolygon" && f._p.some(pg => inRing(w, pg[0])))) d = Math.min(d, tol * 0.9);
+      }
+      if (d < tol && d < bd) { bd = d; best = [l.kind, f]; }
+    }
+  }
+  return best;
+}
+
+// --- керування: миша, дотик, кнопки ---
+const ptrs = new Map(); let moved = false, pinch0 = null;
+function zoomAt(f, sx, sy) {
+  const w = toWorld(sx, sy); scale = Math.max(1e-4, Math.min(50, scale * f));
+  const w2 = toWorld(sx, sy); cx += w[0] - w2[0]; cy += w[1] - w2[1]; draw();
+}
+cv.addEventListener("pointerdown", e => { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); moved = false; cv.classList.add("drag");
+  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), s: scale }; } });
+cv.addEventListener("pointermove", e => {
+  if (!ptrs.has(e.pointerId)) return;
+  const prev = ptrs.get(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+  if (ptrs.size === 2 && pinch0) {
+    const [a, b] = [...ptrs.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+    zoomAt(pinch0.s * d / pinch0.d / scale, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); moved = true; return;
+  }
+  const dx = e.clientX - prev[0], dy = e.clientY - prev[1];
+  if (Math.abs(dx) + Math.abs(dy) > 0) { if (Math.abs(dx) + Math.abs(dy) > 2) moved = true; cx -= dx / scale; cy += dy / scale; draw(); }
+});
+function up(e) {
+  const wasTap = ptrs.size === 1 && !moved;
+  ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch0 = null; if (!ptrs.size) cv.classList.remove("drag");
+  if (wasTap && e.type === "pointerup") { const h = pick(e.clientX, e.clientY); if (h) showInfo(h[0], h[1]); else info.style.display = "none"; }
+}
+cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
+cv.addEventListener("wheel", e => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY); }, { passive: false });
+document.getElementById("zin").onclick = () => zoomAt(1.6, W / 2, H / 2);
+document.getElementById("zout").onclick = () => zoomAt(1 / 1.6, W / 2, H / 2);
+document.getElementById("fit").onclick = () => fit(routeLine ? ["route"] : null);
+addEventListener("keydown", e => {
+  const s = 80 / scale;
+  if (e.key === "+" || e.key === "=") zoomAt(1.4, W / 2, H / 2);
+  else if (e.key === "-") zoomAt(1 / 1.4, W / 2, H / 2);
+  else if (e.key === "ArrowLeft") { cx -= s; draw(); } else if (e.key === "ArrowRight") { cx += s; draw(); }
+  else if (e.key === "ArrowUp") { cy += s; draw(); } else if (e.key === "ArrowDown") { cy -= s; draw(); }
+});
+addEventListener("resize", resize);
+resize();
+fit(routeLine ? ["route"] : null);
+</script>
+</body>
+</html>

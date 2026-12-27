@@ -3,6 +3,7 @@ name = "ot-documents"
 description = "Чернетки документів на перевезення: заяви, відомість вантажу, схема маршруту (Markdown, DOCX, SVG)"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
@@ -12,3 +13,4 @@ ot-routing.workspace = true
 ot-maps.workspace = true
 ot-hazards.workspace = true
 zip.workspace = true
+serde_json.workspace = true

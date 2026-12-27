@@ -3,6 +3,7 @@ name = "ot-routing"
 description = "Планування маршруту з урахуванням габаритів, мас, споруд, ухилів і небезпечних зон"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [dependencies]

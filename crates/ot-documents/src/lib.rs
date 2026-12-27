@@ -7,6 +7,7 @@ pub mod docx;
 pub mod model;
 pub mod svg;
 pub mod templates;
+pub mod viewer;
 
 pub use model::{Block, Document};
 pub use templates::{build_all, DocContext};

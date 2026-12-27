@@ -127,6 +127,26 @@ pub fn run(
         out.join("marshrut.geojson"),
         serde_json::to_string_pretty(&route_geojson(&route))?,
     )?;
+    let (roads_p, hazards_p) = (
+        data.join("roads_demo.geojson"),
+        data.join("hazards_demo.geojson"),
+    );
+    let src = crate::view::Sources {
+        route_geojson: Some(route_geojson(&route)),
+        roads: Some(&roads_p),
+        hazards: Some(&hazards_p),
+        ..Default::default()
+    };
+    crate::view::write(
+        &out.join("karta.html"),
+        &crate::view::layers(&src, ot_community::now_unix())?,
+        &ot_documents::viewer::ViewerOptions {
+            title: format!("Демо: {} (вигадані дані)", s.id),
+            notices: vec!["Демо-дані вигадані: дороги, зони й споруди не реальні.".into()],
+            margin_km: None,
+        },
+    )?;
+    println!("  {}", out.join("karta.html").display());
     for f in &files {
         println!("  {}", f.display());
     }

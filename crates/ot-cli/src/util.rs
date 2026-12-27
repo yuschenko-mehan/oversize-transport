@@ -424,7 +424,22 @@ pub fn cmd_route(
             dir.join("skhema_marshrutu.svg"),
             ot_documents::svg::route_svg(&r, Some(&w.hazards)),
         )?;
-        println!("Збережено в {}", dir.display());
+        let src = crate::view::Sources {
+            route_geojson: Some(route_geojson(&r)),
+            roads: Some(roads),
+            hazards,
+            terrain: extras.obstacles.as_deref(),
+            ..Default::default()
+        };
+        crate::view::write(
+            &dir.join("karta.html"),
+            &crate::view::layers(&src, ot_community::now_unix())?,
+            &ot_documents::viewer::ViewerOptions::default(),
+        )?;
+        println!(
+            "Збережено в {} (karta.html — офлайн-карта для браузера)",
+            dir.display()
+        );
     }
     Ok(())
 }
