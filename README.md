@@ -82,7 +82,10 @@ Demo data in `data/` is synthetic. See [Data and attributions](#дані-й-ат
 cargo build --release
 cargo test
 cargo run --release --bin oversize -- demo
+cargo run --release --bin oversize -- demo --tour   # демо-режим: програма сама покроково показує цикл роботи
 ```
+
+Демо-режим (`--tour`, а також кнопка «▶ Демо» в офлайн-карті) описано в [docs/DEMO.md](docs/DEMO.md).
 
 Демо працює без інтернету й без моделей ШІ. Воно бере демо-бульдозер на тралі (ширина 3,9 м, висота 4,3 м, 52 т),
 прокладає маршрут з бази в Києві в обхід низького шляхопроводу (4,2 м) і вигаданої демо-зони мінної небезпеки,

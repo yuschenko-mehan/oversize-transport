@@ -11,7 +11,7 @@
   спільні позначки водіїв і профілі рацій (`ot-community`), супутникові карти місцевості (ESA WorldCover, JRC Global Surface Water,
   рови з OSM, сітки й крони над дорогою, під'їзд полем, зміни після 2021 за свіжими знімками Sentinel-2), мультимодальні
   маршрути (`ot-multimodal`: дорога, залізниця, вода, перевантаження, ЛЕП і мости на всіх ділянках).
-  `cargo build`, `cargo test` (171 тест) і `cargo clippy --workspace --all-targets` проходять без зауважень.
+  `cargo build`, `cargo test` (174 тести) і `cargo clippy --workspace --all-targets` проходять без зауважень.
 
 ## Головне правило безпеки (не послаблювати)
 
@@ -49,6 +49,8 @@ cargo test
 cargo clippy --workspace --all-targets
 cargo fmt --all
 cargo run --bin oversize -- demo          # результати в out/demo (у .gitignore)
+cargo run --bin oversize -- demo --tour   # демо-режим: сам покроково, тимчасова тека, прибирає за собою (docs/DEMO.md)
+cd tools/karta-test && npm ci && node test.mjs karta.html   # jsdom: демо карти й кожна кнопка
 cargo run --bin oversize -- --help
 python3 tools/gen_demo_data.py data       # перегенерувати демо-дані
 tools/real_kyiv.sh                        # справжні карти Київщини: fetch → import → route → localize-sim → demo --real
@@ -110,6 +112,9 @@ cargo run --bin oversize -- maps import-modes --osm …pbf --area kyiv --out dat
 * Офлайн-карта (`ot_documents::viewer`) — без запитів у мережу: жодних зовнішніх скриптів, шрифтів чи тайлів (тест це
   перевіряє), дані вбудовуються з екрануванням `<`/`>`/`&`, тексти з карт виводяться лише через `textContent`.
   Мінне застереження на карті з небезпечними зонами обов'язкове.
+* Демо-режим (`oversize demo --tour`, кнопка «Демо» в карті; `docs/DEMO.md`) — лише вбудовані вигадані дані
+  в тимчасовій теці, яку демо видаляє; нічого не надсилає. Мінні зони й застереження в демо показуються як є —
+  не прибирай їх із кроків демо. Додаючи кнопку на карту, додай її в демо або перевір `tools/karta-test`.
 
 * Мультимодальні маршрути (`ot-multimodal`): чисел, яких немає в джерелах, не вигадувати — у `rules/*.json` лишається `null`,
   а система каже «уточнити». Габарит навантаження 1520 — з Технічних умов розміщення і кріплення вантажів, висота контактного

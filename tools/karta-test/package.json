@@ -1,0 +1,8 @@
+{
+  "name": "karta-test",
+  "private": true,
+  "description": "Перевірка офлайн-карти karta.html у jsdom: демо до кінця й кожна кнопка",
+  "type": "module",
+  "scripts": { "test": "node test.mjs" },
+  "devDependencies": { "jsdom": "^26.1.0" }
+}
