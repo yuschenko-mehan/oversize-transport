@@ -4,6 +4,7 @@ mod community;
 mod demo;
 mod maps;
 mod multimodal;
+mod tour;
 mod util;
 mod view;
 
@@ -152,6 +153,22 @@ enum Cmd {
         /// додає маршрут і навігацію на справжніх даних, якщо вони там є
         #[arg(long)]
         real: Option<PathBuf>,
+        /// Самостійний покроковий показ (демо-режим): програма сама проходить цикл на вбудованих
+        /// тестових даних у тимчасовій теці й наприкінці її видаляє; --data/--out тоді не потрібні
+        #[arg(long)]
+        tour: bool,
+        /// Для --tour: пауза між кроками, мс
+        #[arg(long, default_value_t = 1500)]
+        pause_ms: u64,
+        /// Для --tour: чекати Enter перед кожним кроком (q — вийти)
+        #[arg(long)]
+        step: bool,
+        /// Для --tour: не видаляти тимчасову теку (щоб відкрити карту й чернетки)
+        #[arg(long)]
+        keep: bool,
+        /// Для --tour: де створити тимчасову теку (за замовчуванням системна тимчасова тека)
+        #[arg(long)]
+        tour_dir: Option<PathBuf>,
     },
     /// Оцінка габаритів і потрібних дозволів
     Assess {
@@ -444,7 +461,26 @@ fn run(cli: Cli) -> Result<()> {
             out,
             shipment,
             real,
-        } => demo::run(&ui, &data, &out, shipment.as_deref(), real.as_deref()),
+            tour,
+            pause_ms,
+            step,
+            keep,
+            tour_dir,
+        } => {
+            if tour {
+                tour::run(
+                    &ui,
+                    &tour::TourOptions {
+                        pause_ms,
+                        step,
+                        keep,
+                        dir: tour_dir,
+                    },
+                )
+            } else {
+                demo::run(&ui, &data, &out, shipment.as_deref(), real.as_deref())
+            }
+        }
         Cmd::Assess { shipment, rules } => util::cmd_assess(&ui, &shipment, rules.as_deref()),
         Cmd::Route {
             shipment,

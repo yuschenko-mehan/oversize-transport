@@ -28,6 +28,13 @@
   #scale div { height:6px; border:2px solid var(--fg); border-top:none; }
   .sw { display:inline-block; width:14px; height:10px; margin-right:4px; vertical-align:middle; border-radius:2px; }
   #hide { float:right; min-height:24px; min-width:24px; padding:0 6px; }
+  #demo { margin-top:6px; }
+  #demobar { left:50%; bottom:56px; transform:translateX(-50%); width:min(560px, calc(100% - 24px)); display:none; z-index:10; border:2px solid #1e6fd9; }
+  #demobar p { margin:0 0 6px; }
+  #demobar .ctl { display:flex; gap:6px; flex-wrap:wrap; }
+  #demobar .ctl button { padding:0 10px; }
+  .demo-hl { outline:3px solid #ef6c00 !important; outline-offset:2px; }
+  #finger { position:absolute; width:28px; height:28px; margin:-14px 0 0 -14px; border:3px solid #ef6c00; border-radius:50%; pointer-events:none; display:none; z-index:9; box-shadow:0 0 0 4px rgba(239,108,0,.25); }
 </style>
 </head>
 <body>
@@ -35,6 +42,7 @@
 <div id="top" class="panel">
   <h1>Демо: ДЕМО-001 (вигадані дані)</h1>
   <div id="layers"></div>
+  <button id="demo" title="Програма сама покаже, як користуватися картою">▶ Демо</button>
 </div>
 <div id="info" class="panel"></div>
 <div id="zoom" class="panel">
@@ -44,6 +52,16 @@
 </div>
 <div id="scale"><span></span><div></div></div>
 <div id="notices" class="panel"><button id="hide" title="Згорнути">×</button><div id="ntext"></div></div>
+<div id="finger"></div>
+<div id="demobar" class="panel" role="status" aria-live="polite">
+  <p id="demostep"></p>
+  <div class="ctl">
+    <button id="dpause" title="Пауза або продовження">Пауза</button>
+    <button id="dback" title="Повторити попередній крок">Крок назад</button>
+    <button id="dnext" title="Наступний крок">Далі</button>
+    <button id="dexit" title="Вийти з демо й повернути карту як була">Вийти з демо</button>
+  </div>
+</div>
 <script id="data" type="application/json">{"attribution":[],"layers":[{"features":[{"geometry":{"coordinates":[[[30.135,49.885],[30.175,49.885],[30.175,49.915],[30.135,49.915],[30.135,49.885]]],"type":"Polygon"},"properties":{"_explosive":true,"_label":"потенційна мінна небезпека","id":"ДЕМО-мінна-зона-1","kind":"mine_suspected","note":"Вигадана зона для демонстрації обходу. Реальні зони — лише з мапи ДСНС.","source":"ДЕМО-дані: вигадано для перевірки програми, не реальні","source_date":"2026-12-18"},"type":"Feature"},{"geometry":{"coordinates":[[[30.06,50.02],[30.14,50.02],[30.14,50.08],[30.06,50.08],[30.06,50.02]]],"type":"Polygon"},"properties":{"_explosive":false,"_label":"ліс","id":"ДЕМО-ліс-1","kind":"forest","source":"ДЕМО-дані: вигадано для перевірки програми, не реальні","source_date":"2026-12-18"},"type":"Feature"},{"geometry":{"coordinates":[[[30.38,49.976],[30.42,49.976],[30.42,49.984],[30.38,49.984],[30.38,49.976]]],"type":"Polygon"},"properties":{"_explosive":false,"_label":"насип / вал","id":"ДЕМО-насип-1","kind":"embankment","source":"ДЕМО-дані: вигадано для перевірки програми, не реальні","source_date":"2026-12-18"},"type":"Feature"}],"kind":"hazards","name":"Небезпечні зони"},{"features":[{"geometry":{"coordinates":[[30.5,50.4],[30.48,50.38]],"type":"LineString"},"properties":{"highway":"primary","name":"вул. Базова (демо)","region":"м. Київ","source":"ДЕМО-дані: вигадано для перевірки програми, не реальні","urban":true},"type":"Feature"},{"geometry":{"coordinates":[[30.48,50.38],[30.4,50.3]],"type":"LineString"},"properties":{"highway":"trunk","name":"Траса Т-01 (демо)","region":"Київська","source":"ДЕМО-дані: вигадано для перевірки програми, не реальні"},"type":"Feature"},{"geometry":{"coordinates":[[30.4,50.3],[30.38,50.27]],"type":"LineString"},"properties":{"highway":"trunk","name":"Траса Т-01 (демо)","region":"Київська","source":"ДЕМО-дані: вигадано для перевірки програми, не реальні"},"type":"Feature"},{"geometry":{"coordinates":[[30.38,50.27],[30.372,50.26]],"type":"LineString"},"properties":{"bridge":"yes","highway":"trunk","maxheight":4.2,"maxweight":80,"name":"Шляхопровід над залізницею (демо)","region":"Київська","source":"ДЕМО-дані: вигадано для перевірки програми, не реальні"},"type":"Feature"},{"geometry":{"coordinates":[[30.372,50.26],[30.3,50.15]],"type":"LineString"},"properties":{"highway":"trunk","name":"Траса Т-01 (демо)","region":"Київська","source":"ДЕМО-дані: вигадано для перевірки програми, не реальні"},"type":"Feature"},{"geometry":{"coordinates":[[30.3,50.15],[30.2,50.0]],"type":"LineString"},"properties":{"highway":"trunk","name":"Траса Т-01 (демо)","region":"Київська","source":"ДЕМО-дані: вигадано для перевірки програми, не реальні"},"type":"Feature"},{"geometry":{"coordinates":[[30.2,50.0],[30.11,49.8]],"type":"LineString"},"properties":{"highway":"trunk","name":"Траса Т-01 (демо)","region":"Київська","source":"ДЕМО-дані: вигадано для перевірки програми, не реальні"},"type":"Feature"},{"geometry":{"coordinates":[[30.4,50.3],[30.55,50.25],[30.51,50.18]],"type":"LineString"},"properties":{"highway":"secondary","name":"Об'їзна О-02 (демо)","region":"Київська","source":"ДЕМО-дані: вигадано для перевірки програми, не реальні"},"type":"Feature"},{"geometry":{"coordinates":[[30.51,50.18],[30.505,50.17]],"type":"LineString"},"properties":{"bridge":"yes","highway":"secondary","maxweight":60,"name":"Міст через річку (демо)","region":"Київська","source":"ДЕМО-дані: вигадано для перевірки програми, не реальні"},"type":"Feature"},{"geometry":{"coordinates":[[30.505,50.17],[30.45,50.1]],"type":"LineString"},"properties":{"highway":"secondary","name":"Об'їзна О-02 (демо)","power_line_height_m":6.5,"rail_crossing":true,"region":"Київська","source":"ДЕМО-дані: вигадано для перевірки програми, не реальні"},"type":"Feature"},{"geometry":{"coordinates":[[30.45,50.1],[30.2,50.0]],"type":"LineString"},"properties":{"highway":"secondary","name":"Об'їзна О-02 (демо)","region":"Київська","source":"ДЕМО-дані: вигадано для перевірки програми, не реальні"},"type":"Feature"},{"geometry":{"coordinates":[[30.3,50.15],[30.08,49.95],[30.11,49.8]],"type":"LineString"},"properties":{"highway":"track","name":"Польова дорога (демо)","region":"Київська","source":"ДЕМО-дані: вигадано для перевірки програми, не реальні","surface":"dirt"},"type":"Feature"},{"geometry":{"coordinates":[[30.2,50.0],[30.33,49.92],[30.25,49.86],[30.11,49.8]],"type":"LineString"},"properties":{"highway":"secondary","name":"Обхідна О-03 (демо)","region":"Київська","source":"ДЕМО-дані: вигадано для перевірки програми, не реальні"},"type":"Feature"}],"kind":"roads","name":"Дороги"},{"features":[{"geometry":{"coordinates":[[30.5,50.4],[30.48,50.38],[30.4,50.3],[30.55,50.25],[30.51,50.18],[30.505,50.17],[30.45,50.1],[30.2,50.0],[30.33,49.92],[30.25,49.86],[30.11,49.8]],"type":"LineString"},"properties":{"attribution":[],"length_km":98.13386855433608,"name":"маршрут","status":"чернетка"},"type":"Feature"},{"geometry":{"coordinates":[30.505,50.17],"type":"Point"},"properties":{"detail":"обмеження маси 60 т","kind":"міст / шляхопровід","road":"Міст через річку (демо)"},"type":"Feature"},{"geometry":{"coordinates":[30.45,50.1],"type":"Point"},"properties":{"detail":"потрібна заявка до власника переїзду, якщо габарит/маса понад пороги","kind":"залізничний переїзд","road":"Об'їзна О-02 (демо)"},"type":"Feature"},{"geometry":{"coordinates":[30.45,50.1],"type":"Point"},"properties":{"detail":"висота дротів 6.50 м, запас 2.20 м","kind":"ЛЕП / контактна мережа","road":"Об'їзна О-02 (демо)"},"type":"Feature"}],"kind":"route","name":"Маршрут"}],"notices":["Карта для огляду, не для керування: висоту мостів і дротів заміряйте лідаром на місці.","Програма не виявляє мін і не визначає ділянки як безпечні. Маршрут лише оминає відомі зони з офіційних карт мінної небезпеки, які можуть бути неповними або застарілими. Перед рейсом звірте маршрут з актуальною мапою ДСНС і місцевою військовою адміністрацією. У районах можливого забруднення не з'їжджайте з дорожнього покриття.","Демо-дані вигадані: дороги, зони й споруди не реальні."]}</script>
 <script>
 "use strict";
@@ -179,9 +197,9 @@ function drawPoint(kind, p, s) {
 }
 
 // --- кілометри вздовж маршруту ---
-let routeLine = null, routeKm = [];
+let routeLine = null, routeFeature = null, routeKm = [];
 for (const l of layers) if (l.kind === "route") for (const f of l.features)
-  if (!routeLine && f.geometry.type === "LineString" && !isAccess(f.properties || {})) routeLine = f._p;
+  if (!routeLine && f.geometry.type === "LineString" && !isAccess(f.properties || {})) { routeLine = f._p; routeFeature = f; }
 if (routeLine) {
   let d = 0; routeKm = [0];
   for (let i = 1; i < routeLine.length; i++) { d += Math.hypot(routeLine[i][0] - routeLine[i-1][0], routeLine[i][1] - routeLine[i-1][1]); routeKm.push(d / 1000); }
@@ -240,11 +258,12 @@ function draw() {
 // --- шари й підписи ---
 const box = document.getElementById("layers");
 const kinds = [...new Set(layers.map(l => l.kind))];
+const cbs = {};
 for (const k of kinds) {
   const n = layers.filter(l => l.kind === k).reduce((s, l) => s + l.features.length, 0);
   visible[k] = true;
   const lab = document.createElement("label"), cb = document.createElement("input"), sw = document.createElement("span");
-  cb.type = "checkbox"; cb.checked = true; cb.onchange = () => { visible[k] = cb.checked; draw(); };
+  cb.type = "checkbox"; cb.checked = true; cbs[k] = cb; cb.onchange = () => { visible[k] = cb.checked; draw(); };
   sw.className = "sw"; sw.style.background = SWATCH[k] || "#888";
   lab.append(cb, " ", sw, document.createTextNode((LABEL[k] || k) + " (" + n + ")"));
   box.append(lab);
@@ -330,8 +349,10 @@ cv.addEventListener("pointermove", e => {
 function up(e) {
   const wasTap = ptrs.size === 1 && !moved;
   ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch0 = null; if (!ptrs.size) cv.classList.remove("drag");
-  if (wasTap && e.type === "pointerup") { const h = pick(e.clientX, e.clientY); if (h) showInfo(h[0], h[1]); else info.style.display = "none"; }
+  if (wasTap && e.type === "pointerup") tapAt(e.clientX, e.clientY);
 }
+// дотик у точці екрана: той самий обробник для людини й для демо
+function tapAt(sx, sy) { const h = pick(sx, sy); if (h) showInfo(h[0], h[1]); else info.style.display = "none"; return h; }
 cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
 cv.addEventListener("wheel", e => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY); }, { passive: false });
 document.getElementById("zin").onclick = () => zoomAt(1.6, W / 2, H / 2);
@@ -347,6 +368,104 @@ addEventListener("keydown", e => {
 addEventListener("resize", resize);
 resize();
 fit(routeLine ? ["route"] : null);
+
+// --- демо-режим: карта сама показує, як нею користуватися, тими самими кнопками й обробниками ---
+// Нічого не зберігає й нікуди не надсилає; після виходу вигляд, шари й панелі повертаються як були.
+const dbar = document.getElementById("demobar"), dstep = document.getElementById("demostep");
+const dpause = document.getElementById("dpause"), finger = document.getElementById("finger");
+const qs = new URLSearchParams(location.search);
+const DEMO_DELAY = Math.max(500, Number(qs.get("delay")) || 4500);
+let demo = null;
+function snap() {
+  const v = {}; for (const k of kinds) v[k] = cbs[k].checked;
+  return { scale, cx, cy, v, info: info.style.display, nt: nt.style.display };
+}
+function restore(st) {
+  scale = st.scale; cx = st.cx; cy = st.cy;
+  for (const k of kinds) { cbs[k].checked = st.v[k]; visible[k] = st.v[k]; }
+  info.style.display = st.info; nt.style.display = st.nt; draw();
+}
+function unmark() {
+  for (const e of document.querySelectorAll(".demo-hl")) e.classList.remove("demo-hl");
+  finger.style.display = "none";
+}
+function mark(el) { if (el) el.classList.add("demo-hl"); }
+// торкання в точці об'єкта; якщо там же лежить інший об'єкт (дорога під зоною), показати саме цей
+function touch(pt, kind, f) {
+  finger.style.left = pt[0] + "px"; finger.style.top = pt[1] + "px"; finger.style.display = "block";
+  const h = tapAt(pt[0], pt[1]);
+  if (!h || h[1] !== f) showInfo(kind, f);
+}
+function demoSteps() {
+  const st = [];
+  const lk = kinds.includes("roads") ? "roads" : kinds[0];
+  st.push({ t: "Це офлайн-карта маршруту: усе вбудовано в один файл, інтернет не потрібен. Карту можна тягнути пальцем чи мишею.",
+    run: () => { mark(document.getElementById("top")); fit(null); } });
+  if (lk) {
+    st.push({ t: "Шари вмикаються й вимикаються галочками. Вимикаю шар «" + (LABEL[lk] || lk) + "».",
+      run: () => { mark(cbs[lk].parentNode); if (cbs[lk].checked) cbs[lk].click(); } });
+    st.push({ t: "Вмикаю шар «" + (LABEL[lk] || lk) + "» назад.",
+      run: () => { mark(cbs[lk].parentNode); if (!cbs[lk].checked) cbs[lk].click(); } });
+  }
+  const hz = layers.filter(l => l.kind === "hazards").flatMap(l => l.features).filter(f => f.geometry.type === "Polygon" || f.geometry.type === "MultiPolygon");
+  const zone = hz.find(f => f.properties && f.properties._explosive) || hz[0];
+  if (zone) {
+    const ring = zone.geometry.type === "Polygon" ? zone._p[0] : zone._p[0][0];
+    const ex = !!(zone.properties && zone.properties._explosive);
+    st.push({ t: ex ? "Зона мінної небезпеки: торкаюся її — з'являються відомості. Такі зони лише повністю виключаються з маршруту; програма не виявляє мін і не позначає ділянки безпечними."
+                    : "Небезпечна зона: торкаюся її — з'являються відомості про неї.",
+      run: () => { if (cbs.hazards && !cbs.hazards.checked) cbs.hazards.click(); fit(["hazards"]); touch(toScreen(ring[0]), "hazards", zone); mark(info); } });
+    st.push({ t: "Кнопка «Закрити» ховає відомості.",
+      run: () => { const b = info.querySelector("button"); mark(b); if (b) b.click(); } });
+  }
+  st.push({ t: "Кнопка «+» наближає карту (також колесо миші або два пальці).",
+    run: () => { const b = document.getElementById("zin"); mark(b); b.click(); } });
+  st.push({ t: "Кнопка «−» віддаляє карту.",
+    run: () => { const b = document.getElementById("zout"); mark(b); b.click(); } });
+  if (routeLine) {
+    st.push({ t: "Торкаюся лінії маршруту — видно довжину й дороги; уздовж лінії позначки кілометрів, «Старт» і «Фініш».",
+      run: () => { if (!visible.route) cbs.route.click(); fit(["route"]); touch(toScreen(routeLine[Math.floor(routeLine.length / 2)]), "route", routeFeature); mark(info); } });
+  }
+  st.push({ t: "Кнопка «⤢» показує весь маршрут.",
+    run: () => { info.style.display = "none"; const b = document.getElementById("fit"); mark(b); b.click(); } });
+  st.push({ t: "Тут застереження й джерела карт. Застереження про міни на карті з небезпечними зонами є завжди. Кнопка «×» згортає текст.",
+    run: () => { const b = document.getElementById("hide"); mark(document.getElementById("notices")); if (nt.style.display !== "none") b.click(); } });
+  st.push({ t: "Кнопка «×» ще раз — текст застережень знову видно.",
+    run: () => { const b = document.getElementById("hide"); mark(b); if (nt.style.display === "none") b.click(); } });
+  st.push({ t: "Демо завершено. Далі — «Вийти з демо», і карта повернеться такою, як була.", run: () => mark(document.getElementById("dexit")) });
+  return st;
+}
+function demoShow(i) {
+  clearTimeout(demo.timer); unmark();
+  demo.i = i; demo.snaps[i] = snap();
+  dstep.textContent = "Крок " + (i + 1) + " з " + demo.steps.length + ": " + demo.steps[i].t;
+  demo.steps[i].run();
+  demoArm();
+}
+function demoArm() {
+  clearTimeout(demo.timer);
+  if (!demo.paused) demo.timer = setTimeout(() => { if (demo) demoNext(); }, DEMO_DELAY);
+}
+function demoNext() { if (!demo) return; if (demo.i + 1 < demo.steps.length) demoShow(demo.i + 1); else demoExit(); }
+function demoBack() { if (!demo || demo.i < 1) return; restore(demo.snaps[demo.i - 1]); demoShow(demo.i - 1); }
+function demoStart() {
+  if (demo) return;
+  demo = { steps: demoSteps(), i: -1, snaps: [], paused: false, timer: 0, before: snap() };
+  dpause.textContent = "Пауза"; dbar.style.display = "block"; document.body.classList.add("demo-on");
+  demoShow(0);
+}
+function demoExit() {
+  if (!demo) return;
+  clearTimeout(demo.timer); unmark(); restore(demo.before);
+  demo = null; dbar.style.display = "none"; document.body.classList.remove("demo-on");
+}
+document.getElementById("demo").onclick = demoStart;
+document.getElementById("dnext").onclick = demoNext;
+document.getElementById("dback").onclick = demoBack;
+document.getElementById("dexit").onclick = demoExit;
+dpause.onclick = () => { if (!demo) return; demo.paused = !demo.paused; dpause.textContent = demo.paused ? "Продовжити" : "Пауза"; demoArm(); };
+addEventListener("keydown", e => { if (e.key === "Escape") demoExit(); });
+if (qs.has("demo") || location.hash === "#demo") demoStart();
 </script>
 </body>
 </html>

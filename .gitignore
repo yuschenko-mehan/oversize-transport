@@ -3,3 +3,4 @@ out/
 *.swp
 data/real/
 *.part
+tools/karta-test/node_modules/
